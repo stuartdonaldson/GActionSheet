@@ -53,7 +53,7 @@ def test_new_doc_calls_begin_session(monkeypatch):
     """new_doc posts begin_journey_session and stores returned docId."""
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured["payload"] = payload
         return {"ok": True, "docId": "doc-created", "docName": "Test Doc", "docUrl": "http://x"}
 
@@ -67,7 +67,7 @@ def test_new_doc_calls_begin_session(monkeypatch):
 
 
 def test_new_doc_raises_on_missing_doc_id(monkeypatch):
-    _patch_http(monkeypatch, lambda url, payload, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, payload, timeout=360, on_attempts=None: {"ok": True})
     with pytest.raises(RuntimeError, match="docId"):
         ScenarioSession.new_doc(SETTINGS)
 
@@ -76,7 +76,7 @@ def test_close_calls_end_session_then_engine_close(monkeypatch):
     """close() posts end_journey_session then calls engine.close()."""
     actions = []
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         actions.append(payload["action"])
         return {"ok": True}
 
@@ -96,7 +96,7 @@ def test_close_propagates_payload(monkeypatch):
     """close() sends the session's doc_id in the end_journey_session payload."""
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured.update(payload)
         return {"ok": True}
 
@@ -109,7 +109,7 @@ def test_close_propagates_payload(monkeypatch):
 
 def test_close_raises_drain_invariant_error_on_nonempty_queue(monkeypatch):
     """close() propagates DrainInvariantError when expectations remain undrained."""
-    _patch_http(monkeypatch, lambda url, payload, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, payload, timeout=360, on_attempts=None: {"ok": True})
 
     scn = _make_session()
     a = ai(action="do thing")
@@ -125,7 +125,7 @@ def test_close_raises_drain_invariant_error_on_nonempty_queue(monkeypatch):
 
 def test_post_event_named_by_fixture_when_present(monkeypatch):
     """_post_fixture's run_fixture envelope is named by the real fixture, not 'run_fixture'."""
-    _patch_http(monkeypatch, lambda url, payload, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, payload, timeout=360, on_attempts=None: {"ok": True})
     scn = _make_session()
     events = []
     scn._reporter.event = lambda phase, name, **k: events.append(name)
@@ -137,7 +137,7 @@ def test_post_event_named_by_fixture_when_present(monkeypatch):
 
 def test_post_event_named_by_action_when_no_fixture(monkeypatch):
     """_post_route callers (action only, no fixture key) keep their existing event name."""
-    _patch_http(monkeypatch, lambda url, payload, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, payload, timeout=360, on_attempts=None: {"ok": True})
     scn = _make_session()
     events = []
     scn._reporter.event = lambda phase, name, **k: events.append(name)
@@ -162,7 +162,7 @@ def test_new_doc_emits_synthetic_begin_journey_session_event(monkeypatch):
 
     monkeypatch.setattr(session_mod, "Reporter", _FakeReporter)
     monkeypatch.setattr(session_mod.time, "monotonic", lambda: next(times))
-    _patch_http(monkeypatch, lambda url, payload, timeout=360: {"docId": "doc-created"})
+    _patch_http(monkeypatch, lambda url, payload, timeout=360, on_attempts=None: {"docId": "doc-created"})
 
     scn = ScenarioSession.new_doc(SETTINGS, request=object())
 
@@ -178,7 +178,7 @@ def test_new_doc_emits_synthetic_begin_journey_session_event(monkeypatch):
 def test_sync_posts_correct_route(monkeypatch):
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured.update(payload)
         # run_fixture returns { tag, data: { synced, docId } }
         return {"tag": "fixture.sync_document", "data": {"synced": True, "docId": DOC_ID}}
@@ -193,14 +193,14 @@ def test_sync_posts_correct_route(monkeypatch):
 
 
 def test_sync_raises_if_synced_not_true(monkeypatch):
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"tag": "fixture.sync_document", "data": {}})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"tag": "fixture.sync_document", "data": {}})
     scn = _make_session()
     with pytest.raises(RuntimeError, match="sync_document fixture returned unexpected response"):
         scn.sync()
 
 
 def test_insert_tracker_sets_flag(monkeypatch):
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"ok": True})
     scn = _make_session()
     assert not scn.tracker_present
     scn.insert_tracker()
@@ -210,7 +210,7 @@ def test_insert_tracker_sets_flag(monkeypatch):
 def test_edit_sheet_constructs_global_id(monkeypatch):
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured.update(payload)
         return {"ok": True, "global_id": "x", "row": {}}
 
@@ -225,7 +225,7 @@ def test_edit_sheet_constructs_global_id(monkeypatch):
 
 
 def test_edit_sheet_raises_without_action_id(monkeypatch):
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"ok": True})
     scn = _make_session()
     a = ai(action="no id")
     with pytest.raises(ValueError, match="action_id"):
@@ -235,7 +235,7 @@ def test_edit_sheet_raises_without_action_id(monkeypatch):
 def test_set_status_posts_patch_route(monkeypatch):
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured.update(payload)
         return {"ok": True, "global_id": "x"}
 
@@ -252,7 +252,7 @@ def test_set_status_posts_patch_route(monkeypatch):
 def test_delete_posts_delete_route(monkeypatch):
     captured = {}
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         captured.update(payload)
         return {"ok": True, "global_id": "x"}
 
@@ -274,7 +274,7 @@ def test_find_sheet_actions_parses_rows(monkeypatch):
         {"action_text": "foo", "assignee_email": "a@b.com", "action_id": "AI-1",
          "status": "Open", "global_id": "doc/AI-1", "assignee_name": "A B", "sync_status": ""},
     ]
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"ok": True, "docId": DOC_ID, "rows": rows})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"ok": True, "docId": DOC_ID, "rows": rows})
     scn = _make_session()
     result = scn.find_sheet_actions()
     assert len(result) == 1
@@ -285,7 +285,7 @@ def test_find_sheet_actions_parses_rows(monkeypatch):
 
 
 def test_find_sheet_actions_empty_rows(monkeypatch):
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"ok": True, "docId": DOC_ID, "rows": []})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"ok": True, "docId": DOC_ID, "rows": []})
     scn = _make_session()
     assert scn.find_sheet_actions() == []
 
@@ -293,7 +293,7 @@ def test_find_sheet_actions_empty_rows(monkeypatch):
 def test_verify_consistency_posts_verify_route(monkeypatch):
     calls = []
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         calls.append(payload.get("action"))
         return {"ok": True, "consistent": True, "violations": []}
 
@@ -311,7 +311,7 @@ def test_verify_consistency_fails_on_zero_checked_count_after_append(monkeypatch
     session has appended an action — checked_count guards against fixture/format
     drift silently producing zero AI-N: paragraphs."""
 
-    def fake_http(url, payload, timeout=360):
+    def fake_http(url, payload, timeout=360, on_attempts=None):
         action = payload.get("action")
         if action == "verify_chip_integrity":
             return {"violations": [], "checked_count": 0}
@@ -343,7 +343,7 @@ def test_verify_all_no_tracker_correct_surfaces():
 
 
 def test_verify_all_with_tracker_includes_tracker(monkeypatch):
-    _patch_http(monkeypatch, lambda url, p, timeout=360: {"ok": True})
+    _patch_http(monkeypatch, lambda url, p, timeout=360, on_attempts=None: {"ok": True})
     scn = _make_session()
     scn.insert_tracker()
 

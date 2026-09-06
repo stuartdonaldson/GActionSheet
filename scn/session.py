@@ -523,7 +523,8 @@ class ScenarioSession:
         entries = collect_logs(
             log_dir,
             lambda e: str(e.get("tag", "")).endswith(".error")
-            and str(e.get("data", {}).get("env", "test")) == "test",
+            and str((e.get("data") or {}).get("env", "test")
+                     if isinstance(e.get("data"), dict) else "test") == "test",
             after=fence,
         )
         entry = entries[0] if entries else None
