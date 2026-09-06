@@ -298,8 +298,15 @@ class Reporter:
     # ------------------------------------------------------------------
 
     def junit(self, key: str, value: str) -> None:
-        """Append a (key, value) to the pytest node's user_properties (no-op if no request)."""
-        if self._request is not None:
+        """Append a (key, value) to the pytest node's user_properties.
+
+        No-op if no request, and also no-op if the request's node has no
+        user_properties -- true for a module/session-scoped fixture's
+        request.node (a Collector, not a Function/Item), which callers like
+        ScenarioSession.new_doc() can be handed when a fixture (not a test
+        directly) creates the session.
+        """
+        if self._request is not None and hasattr(self._request.node, "user_properties"):
             self._request.node.user_properties.append((key, value))
 
     def elapsed(self, name: str, *, junit: bool = False) -> float:

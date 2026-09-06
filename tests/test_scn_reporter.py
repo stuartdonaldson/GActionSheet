@@ -36,6 +36,24 @@ class _FakeRequest:
         self.node.name = name
 
 
+class _FakeCollectorNode:
+    """Mimics a pytest Module/Session collector: has no user_properties.
+
+    A real request.node is this shape (not a Function/Item) when the
+    ScenarioSession-creating fixture is module- or session-scoped
+    (gts-kyq4) -- appending to .user_properties unconditionally raises
+    AttributeError: 'Module' object has no attribute 'user_properties'.
+    """
+
+    def __init__(self, name="test_module.py"):
+        self.name = name
+
+
+class _FakeCollectorRequest:
+    def __init__(self, name="test_module.py"):
+        self.node = _FakeCollectorNode(name=name)
+
+
 def _make(tmp_path, *, request=None, console=None, clock=None):
     times = iter(clock) if clock is not None else None
     clk = (lambda: next(times)) if times is not None else (lambda: 0.0)
@@ -263,6 +281,20 @@ def test_junit_property_appended_when_request_present(tmp_path):
 
 def test_junit_noop_without_request(tmp_path):
     rep = _make(tmp_path, request=None, clock=[0.0])
+    # must not raise
+    rep.junit("ac.x.DOC", "PASS")
+
+
+def test_junit_noop_on_module_scoped_collector_node(tmp_path):
+    """gts-kyq4 proven-to-fail: a module/session-scoped fixture hands junit()
+    a request whose .node is a pytest Collector (Module/Session), not a
+    Function/Item -- it has no user_properties. Pre-fix this raised
+    AttributeError: 'Module' object has no attribute 'user_properties'.
+    Post-fix it must no-op instead of raising.
+    """
+    req = _FakeCollectorRequest()
+    assert not hasattr(req.node, "user_properties")
+    rep = _make(tmp_path, request=req, clock=[0.0])
     # must not raise
     rep.junit("ac.x.DOC", "PASS")
 
