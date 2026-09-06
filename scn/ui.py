@@ -164,6 +164,13 @@ _SIDEBAR_INSERT_TRACKER = (
     '[aria-label*="Insert tracker"], '
     '[aria-label*="tracker"]'
 )
+# Visible-text labels for text-bearing CardService buttons (gts-tjzn). These are
+# regexes, not CSS: see _text_button() for why neither a CSS tag selector nor
+# get_by_role(name=...) works on these elements.
+_SYNC_LABEL_RE = re.compile(r"^\s*Sync( now)?\s*$", re.I)
+_SELECT_ALL_LABEL_RE = re.compile(r"^\s*Select all\s*$", re.I)
+_INSERT_TRACKER_LABEL_RE = re.compile(r"^\s*Insert [Tt]racker\s*$", re.I)
+_IMPORT_SUBMIT_LABEL_RE = re.compile(r"^\s*Import selected\s*$", re.I)
 # Sidebar homepage card — per-row Delete action button
 _SIDEBAR_DELETE = '[aria-label="Delete action"]'
 # Sidebar homepage card — BUILD_INFO.version footer. Three shapes are accepted because the
@@ -187,6 +194,25 @@ _VERSION_FOOTER_RE = re.compile(
 # ---------------------------------------------------------------------------
 
 _TIMEOUT_RE = re.compile(r"^(\d+(?:\.\d+)?)(s|ms)$")
+
+
+def _text_button(frame, label_re):
+    """Locate a text-bearing CardService button by its VISIBLE TEXT.
+
+    Two properties of CardService's rendering make the obvious locators wrong
+    here, and both were observed live (gts-tjzn):
+
+    1. ``.setAltText()`` sets the ARIA accessible name independently of
+       ``.setText()``, so ``get_by_role("button", name="Sync")`` matches the
+       alt text ("Scan this document for actions and…"), not the label.
+    2. The elements carry ``role="button"`` but are not ``<button>`` tags, so a
+       CSS ``button:text-is("Sync")`` selector matches nothing either.
+
+    Role + has_text filter is the one form that survives both — the shape
+    scn/ui.py's own GTaskSheet-3zl5 convention block prescribes. Callers that
+    need a single element take ``.first``.
+    """
+    return frame.get_by_role("button").filter(has_text=label_re)
 
 
 def describe_visible_buttons(frames) -> str:
@@ -597,13 +623,20 @@ class UiDriver:
         the same detection strategy as JS findAddonFrame in _helpers.js.
         Handles the cold-start 'Refresh' button that can appear before the card
         loads (clicks it and waits 4 s before resuming the poll).
+
+        Detection matches the button's TEXT via _SIDEBAR_SYNC, not its ARIA
+        accessible name: the Sync button carries a .setAltText() override
+        (WorkspaceAddonCard.js:131-132), so a get_by_role(name=...) lookup
+        matches the alt text and silently misses a card that is rendered —
+        exactly the failure the module docstring's GTaskSheet-3zl5 convention
+        warns about, observed live as an open_sidebar timeout (gts-tjzn).
         """
         self._ensure_doc()
         ms = _parse_timeout(timeout)
 
         for frame in self._page.frames:
             try:
-                if frame.get_by_role("button", name=re.compile(r"^sync( now)?$", re.I)).count():
+                if _text_button(frame, _SYNC_LABEL_RE).count():
                     card = Card(frame)
                     self._current_card = card
                     return card
@@ -627,9 +660,7 @@ class UiDriver:
                 )
             for frame in self._page.frames:
                 try:
-                    if frame.get_by_role(
-                        "button", name=re.compile(r"^sync( now)?$", re.I)
-                    ).count():
+                    if _text_button(frame, _SYNC_LABEL_RE).count():
                         card = Card(frame)
                         self._current_card = card
                         return card
@@ -912,7 +943,7 @@ class UiDriver:
             ms = _parse_timeout(timeout)
             self._sidebar_card()
             assert self._current_card is not None
-            sync_btn = self._current_card.frame.locator(_SIDEBAR_SYNC)
+            sync_btn = _text_button(self._current_card.frame, _SYNC_LABEL_RE).first
             sync_btn.wait_for(state="visible", timeout=ms)
             sync_btn.click()
 
@@ -934,7 +965,7 @@ class UiDriver:
             ms = _parse_timeout(timeout)
             self._sidebar_card()
             assert self._current_card is not None
-            insert_btn = self._current_card.frame.locator(_SIDEBAR_INSERT_TRACKER)
+            insert_btn = _text_button(self._current_card.frame, _INSERT_TRACKER_LABEL_RE).first
             insert_btn.wait_for(state="visible", timeout=ms)
             insert_btn.click()
 
@@ -1212,7 +1243,9 @@ class UiDriver:
             frame = self._current_card.frame
 
             if action_ids == "all":
-                btn = frame.get_by_role("button", name="Select all", exact=True)
+                # Text-content match: 'Select all' carries a .setAltText()
+                # override, so its accessible name is not its label (gts-tjzn).
+                btn = _text_button(frame, _SELECT_ALL_LABEL_RE).first
                 btn.wait_for(state="visible", timeout=ms)
                 btn.click()
 
@@ -1248,7 +1281,9 @@ class UiDriver:
             ms = _parse_timeout(timeout)
             self._sidebar_card()
             assert self._current_card is not None
-            btn = self._current_card.frame.get_by_role("button", name="Import selected", exact=True)
+            # Text-content match: 'Import selected' carries a .setAltText()
+            # override, so its accessible name is not its label (gts-tjzn).
+            btn = _text_button(self._current_card.frame, _IMPORT_SUBMIT_LABEL_RE).first
             btn.wait_for(state="visible", timeout=ms)
             btn.click()
 

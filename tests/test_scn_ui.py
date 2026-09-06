@@ -415,6 +415,71 @@ class TestOpenSidebar:
         card = driver.open_sidebar()
         assert driver._current_card is card
 
+    # -- gts-tjzn ----------------------------------------------------------
+    # _setup_sidebar_frame above returns a hit for ANY locator call
+    # (frame.get_by_role.return_value is a fixed always-matching mock), so it
+    # passes regardless of which locator strategy open_sidebar uses and cannot
+    # catch an accessible-name/visible-text divergence. The frame below models
+    # a real CardService button instead: .setText('Sync') with a
+    # .setAltText(...) override, so the ARIA accessible name is the alt text
+    # and only a TEXT-content locator matches (scn/ui.py module docstring,
+    # "Locator convention (GTaskSheet-3zl5)").
+
+    ALT_TEXT = "Scan this document for actions and reconcile them with the Actions sheet."
+
+    def _setup_alttext_sidebar_frame(self, mock_page, text="Sync"):
+        """Frame modelling how CardService actually renders a text button.
+
+        Two properties, both observed live (gts-tjzn): the element carries
+        role="button" but is NOT a <button> tag (so a CSS 'button:text-is(...)'
+        selector matches nothing), and .setAltText() makes its accessible name
+        the long description (so get_by_role(name="Sync") matches nothing).
+        Only role + has_text filter finds it.
+        """
+        frame = MagicMock()
+
+        def _by_role(role, **kwargs):
+            loc = MagicMock()
+            name = kwargs.get("name")
+            if name is not None:
+                # Accessible-name lookup: only the alt text can match.
+                loc.count.return_value = 1 if name == self.ALT_TEXT else 0
+                loc.filter.return_value = loc
+                return loc
+
+            # Bare role lookup — the button IS found this way.
+            def _filter(**fkw):
+                sub = MagicMock()
+                pat = fkw.get("has_text")
+                sub.count.return_value = 1 if (pat is not None and pat.search(text)) else 0
+                sub.first = sub
+                return sub
+
+            loc.filter.side_effect = _filter
+            loc.count.return_value = 1
+            return loc
+
+        # Not a <button> tag: every CSS selector misses.
+        def _by_selector(selector, *a, **kw):
+            loc = MagicMock()
+            loc.count.return_value = 0
+            return loc
+
+        frame.get_by_role.side_effect = _by_role
+        frame.locator.side_effect = _by_selector
+        mock_page.frames = [frame]
+        mock_page.locator.return_value.first = MagicMock()
+        return frame
+
+    def test_finds_card_when_alttext_overrides_accessible_name(self, driver, mock_page):
+        """gts-tjzn: d34cc1a added setAltText to the Sync button; a name= lookup
+        stopped matching and open_sidebar timed out on a card that was rendered."""
+        self._setup_alttext_sidebar_frame(mock_page)
+        with patch("scn.ui.time.sleep"):
+            card = driver.open_sidebar(timeout="1s")
+        assert isinstance(card, Card)
+        assert driver._current_card is card
+
 
 # ---------------------------------------------------------------------------
 # sidebar_sync()
@@ -422,12 +487,20 @@ class TestOpenSidebar:
 
 class TestSidebarSync:
     def _make_driver_with_sidebar(self, mock_page):
-        """Driver with _current_card pre-set (sidebar already open)."""
+        """Driver with _current_card pre-set (sidebar already open).
+
+        gts-tjzn: the Sync button is located by role + visible-text filter now
+        (CardService renders role="button" non-<button> elements whose
+        accessible name is .setAltText()'s value), so it no longer comes out of
+        frame.locator() — only the busy spinner does.
+        """
         frame = MagicMock()
         sync_btn = MagicMock()
         busy = MagicMock()
-        # card frame: locator calls → [sync_btn, busy]
-        frame.locator.side_effect = [sync_btn, busy]
+        filtered = MagicMock()
+        filtered.first = sync_btn
+        frame.get_by_role.return_value.filter.return_value = filtered
+        frame.locator.side_effect = [busy]
         card = Card(frame)
         driver = UiDriver(mock_page, doc_id="DOCID123")
         driver._current_card = card
@@ -437,8 +510,8 @@ class TestSidebarSync:
         driver, frame, sync_btn, busy = self._make_driver_with_sidebar(mock_page)
         with patch.object(driver, "open_sidebar", return_value=driver._current_card):
             driver.sidebar_sync(timeout="60s")
-        selector = frame.locator.call_args_list[0][0][0]
-        assert "sync" in selector.lower() or "Sync" in selector
+        pattern = frame.get_by_role.return_value.filter.call_args[1]["has_text"]
+        assert pattern.search("Sync"), f"{pattern.pattern!r} must match the visible label"
 
     def test_clicks_sync_button(self, mock_page):
         driver, frame, sync_btn, busy = self._make_driver_with_sidebar(mock_page)
@@ -485,7 +558,11 @@ class TestInsertTrackerButton:
         frame = MagicMock()
         insert_btn = MagicMock()
         busy = MagicMock()
-        frame.locator.side_effect = [insert_btn, busy]
+        # gts-tjzn: located by role + visible-text filter, not frame.locator().
+        filtered = MagicMock()
+        filtered.first = insert_btn
+        frame.get_by_role.return_value.filter.return_value = filtered
+        frame.locator.side_effect = [busy]
         card = Card(frame)
         driver = UiDriver(mock_page, doc_id="DOCID123")
         driver._current_card = card
@@ -495,8 +572,9 @@ class TestInsertTrackerButton:
         driver, frame, insert_btn, busy = self._make_driver_with_sidebar(mock_page)
         with patch.object(driver, "open_sidebar", return_value=driver._current_card):
             driver.insert_tracker_button(timeout="30s")
-        selector = frame.locator.call_args_list[0][0][0]
-        assert "tracker" in selector.lower() or "insert" in selector.lower()
+        pattern = frame.get_by_role.return_value.filter.call_args[1]["has_text"]
+        assert pattern.search("Insert Tracker"), (
+            f"{pattern.pattern!r} must match the visible label")
 
     def test_clicks_insert_button(self, mock_page):
         driver, frame, insert_btn, busy = self._make_driver_with_sidebar(mock_page)
