@@ -826,7 +826,7 @@ function scanStatusLine(sc){
   const teamProgress = sc.allTeams
     ? ` — team ${escape(teamDisplayName(sc.teamId))}${sc.teamsRemaining ? `, ${sc.teamsRemaining} more queued` : ''}`
     : '';
-  if (sc.status === 'error') return `<span class="dot err"></span>Scan failed${sc.error ? ' (' + escape(sc.error) + ')' : ''} — Resume to retry${teamProgress}${updated}`;
+  if (sc.status === 'error') return `<span class="dot err"></span>Scan failed${sc.scanError ? ' (' + escape(sc.scanError) + ')' : ''} — Resume to retry${teamProgress}${updated}`;
   if (sc.phase === 'enumerate') {
     const found = sc.queued || 0;
     const where = sc.status === 'running' ? 'Finding docs' : 'Finding docs (queued)';

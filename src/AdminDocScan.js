@@ -541,7 +541,7 @@ function _scanStatusPayload(state) {
   if (!state) {
     return { ok: true, teamId: '', phase: 'idle', status: 'idle', scanned: 0,
              total: null, queued: 0, foldersRemaining: 0, matched: 0,
-             candidates: [], updatedAt: null, complete: false, error: null,
+             candidates: [], updatedAt: null, complete: false, scanError: null,
              allTeams: false, teamsRemaining: 0 };
   }
   return {
@@ -559,7 +559,10 @@ function _scanStatusPayload(state) {
     candidates: _scanListRead(ADMIN_DOC_SCAN_CANDIDATES_PROP, state.candidateChunks),
     updatedAt: state.updatedAt || null,
     complete: state.phase === 'done',
-    error: state.error || null,
+    // Named scanError, not error: a top-level `error` key is the harness's
+    // generic failure sentinel (scn/session.py._http_post raises FixtureError
+    // on `"error" in result` regardless of value) -- gts-5inb.
+    scanError: state.error || null,
     // nightlyAdminScanAllTeams sets allTeams:true and seeds teamsQueue with
     // every other team; teamsRemaining lets the UI say "N more team(s)
     // queued" while state.teamId names the team currently being walked.

@@ -15,7 +15,9 @@ Pre-code / frozen contract, gts-lgpx design field (frozen 2026-09-01):
   2. doPost action 'admin_scan_status' { assertion|testToken+email, teamId }
      -> READ-ONLY. Response: { ok:true, teamId, phase, status, scanned,
      total, matched, candidates:[{docId,docName,url}], updatedAt,
-     complete:bool, error }
+     complete:bool, scanError }
+     (named scanError, not error -- a top-level `error` key is the harness's
+     generic failure sentinel; gts-5inb)
   3. doPost action 'admin_scan_resume' { assertion|testToken+email, teamId }
      -> reschedules the one-shot for an existing incomplete/stale scan.
      Refuses (ok:false, reason:'no_scan_in_progress') when there is none.
