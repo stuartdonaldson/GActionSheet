@@ -114,6 +114,11 @@ def probe_auth_session(
         try:
             ctx = browser.new_context(storage_state=str(auth_path))
             page = ctx.new_page()
+            # gts-funky-auth: same drive->recorder warmup as the browser_page
+            # fixtures -- diagnostic probe for unexpectedly frequent sign-outs,
+            # applied here too since this is also a clean browser launch.
+            page.goto("https://drive.google.com", wait_until="domcontentloaded")
+            page.goto("https://recorder.google.com", wait_until="domcontentloaded")
             page.goto(PROBE_URL, wait_until="domcontentloaded", timeout=timeout_ms)
             final_url = page.url
             # Visible text only -- NOT page.content() (raw HTML/JS source).
@@ -124,6 +129,7 @@ def probe_auth_session(
             # session that is actually alive. inner_text("body") only sees
             # what a human looking at the page would see.
             content = page.inner_text("body")
+            page.goto("https://drive.google.com", wait_until="domcontentloaded")
             if before_close is not None:
                 before_close()
         finally:

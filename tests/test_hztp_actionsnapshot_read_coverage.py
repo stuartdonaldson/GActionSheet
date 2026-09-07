@@ -39,9 +39,6 @@ are not a substitute for the intermediate-build proof the contract literally
 asks for. See the closing report for the recommendation (a test-only cache-
 disable fixture, most naturally added at Stage 2 / gts-dmk5).
 """
-import json
-import os
-import pathlib
 import time
 import uuid
 
@@ -49,8 +46,6 @@ import pytest
 
 from scn.ai import ai
 from scn.session import ScenarioSession
-
-_BASELINE_FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "hztp_actionsnapshot_baseline.json"
 
 
 def _actioncache_events(gas_log_dir, op_id, fence):
@@ -168,76 +163,35 @@ def test_ac2_syncall_three_docs_reads_do_not_scale(settings, gas_log_dir, reques
 
 
 # ---------------------------------------------------------------------------
-# AC3 — byte-identical reader output, pinned from the pre-change build
+# AC3 — reader-output agreement (RESTATED, gts-22ni B2, 2026-09-06)
 # ---------------------------------------------------------------------------
 #
-# Capture phase: run manually, ONCE, before the change deploys:
-#   HZTP_CAPTURE_BASELINE=1 pytest tests/test_hztp_actionsnapshot_read_coverage.py \
-#       -k capture_pre_change_baseline -s
-# This seeds one journey doc via the CURRENT (pre-change) build, reads it back
-# through the doc-scoped reader (find_sheet_actions) and the whole-sheet reader
-# (sheet_rows), and pins {docId, action_id, global_id, reader outputs} to
-# tests/fixtures/hztp_actionsnapshot_baseline.json. The doc is deliberately NOT
-# trashed (ScenarioSession.new_doc without request=) so the SAME sheet row —
-# same globalId, same modified_date, same everything — is still there,
-# unmodified, when the comparison test below runs post-deploy. Comparing the
-# same durable row before/after the deploy is what makes "byte-identical"
-# meaningful; two independently-created docs would never match on volatile
-# fields (globalId, timestamps) regardless of correctness.
-
-@pytest.mark.skipif(
-    not os.environ.get("HZTP_CAPTURE_BASELINE"),
-    reason="one-time manual capture step (AC3) — set HZTP_CAPTURE_BASELINE=1 to run",
-)
-def test_ac3_capture_pre_change_baseline(settings):
-    scn = ScenarioSession.new_doc(settings)  # no request= : NOT auto-trashed
-    target = _seed_row(scn, "hztp-ac3 pinned baseline action")
-    gid = scn._gid(target)
-
-    doc_scoped = [r.__dict__ for r in scn.find_sheet_actions()]
-    whole_sheet = [r.__dict__ for r in scn.sheet_rows()]
-
-    _BASELINE_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-    _BASELINE_FIXTURE.write_text(json.dumps({
-        "docId": scn.doc_id,
-        "globalId": gid,
-        "action_id": target.action_id,
-        "doc_scoped_reader": doc_scoped,   # find_sheet_actions() — GAS-side, doc-scoped
-        "whole_sheet_reader": whole_sheet,  # sheet_rows() — xlsx export, scoped client-side
-    }, indent=2, default=str))
-    print(f"\n[hztp AC3] baseline captured -> {_BASELINE_FIXTURE} (doc {scn.doc_id} left alive, not trashed)")
-
-
-def test_ac3_reader_output_byte_identical_to_pinned_baseline(settings):
-    """AC3: re-run the SAME two readers (doc-scoped: find_sheet_actions();
-    whole-sheet: sheet_rows()) against the SAME docId/row captured pre-change,
-    and assert the output is unchanged. Skips (not fails) if the baseline was
-    never captured — that is a setup gap for the operator, not a red/green
-    signal for this AC."""
-    if not _BASELINE_FIXTURE.exists():
-        pytest.skip(
-            f"[hztp AC3] no pinned baseline at {_BASELINE_FIXTURE} — run "
-            "HZTP_CAPTURE_BASELINE=1 pytest ... -k capture_pre_change_baseline first"
-        )
-    baseline = json.loads(_BASELINE_FIXTURE.read_text())
-    scn = ScenarioSession.new_doc(settings)
-    scn.doc_id = baseline["docId"]  # re-point at the pinned pre-change doc, do not create a new one
-
-    # Round-trip through the same json.dumps(default=str) the baseline was
-    # captured with -- sheet_rows() carries raw datetime objects (openpyxl
-    # cell values) that would never == a JSON-loaded string otherwise, which
-    # has nothing to do with the AC3 comparison this test actually cares about.
-    doc_scoped_now = json.loads(json.dumps([r.__dict__ for r in scn.find_sheet_actions()], default=str))
-    whole_sheet_now = json.loads(json.dumps([r.__dict__ for r in scn.sheet_rows()], default=str))
-
-    assert doc_scoped_now == baseline["doc_scoped_reader"], (
-        f"[hztp AC3] find_sheet_actions() (doc-scoped reader) output changed for the same doc/row "
-        f"across the change:\nbefore={baseline['doc_scoped_reader']!r}\nafter ={doc_scoped_now!r}"
-    )
-    assert whole_sheet_now == baseline["whole_sheet_reader"], (
-        f"[hztp AC3] sheet_rows() (whole-sheet reader) output changed for the same doc/row across "
-        f"the change:\nbefore={baseline['whole_sheet_reader']!r}\nafter ={whole_sheet_now!r}"
-    )
+# This AC used to be a golden-file comparison here: capture
+# {docId, reader outputs} from ONE pinned, deliberately-not-trashed live doc
+# before the change deployed, then assert byte-identical output against that
+# same doc/row after. gts-22ni's 2026-09-06 triage found it failing on its
+# 4th consecutive live-sweep reproduction, root-caused to the premise itself:
+# TestTeamScopeA-style pinning of a single shared live doc/row is not durable
+# in this suite -- the 30-min syncAll trigger sweeps every DocData-registered
+# doc including the pinned one, this file's own AC1/AC2 tests call
+# _post_fixture('sync_all') before AC3 ran, and AC4 runs archive_journey
+# against the shared Actions sheet. The assertion could only ever hold in the
+# short window immediately after capture.
+#
+# Restated and MOVED (ADR-0011 disposition on gts-22ni) to
+# tests/test_docdata_sync_action_rows_backfill.py::
+# test_find_sheet_actions_agrees_with_sheet_rows_export -- see that test's
+# docstring for the restated form (compare find_sheet_actions() vs
+# sheet_rows() against EACH OTHER, within one run, on a doc that test itself
+# creates, on non-volatile fields). Moved rather than duplicated per this
+# bead's own ADJACENCY note: that file already exercises the same
+# create-doc/sync/read-back-two-ways shape this AC needs, and is not the
+# bead-slug-named file H11 already flags for eventual rename.
+#
+# The former capture step (HZTP_CAPTURE_BASELINE=1 ... -k
+# capture_pre_change_baseline) and tests/fixtures/hztp_actionsnapshot_baseline.json
+# are removed along with the golden-file test -- nothing else read that
+# fixture.
 
 
 # ---------------------------------------------------------------------------

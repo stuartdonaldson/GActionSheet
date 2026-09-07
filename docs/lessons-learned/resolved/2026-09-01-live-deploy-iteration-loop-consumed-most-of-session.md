@@ -57,3 +57,11 @@ Root cause C: the gate is entry-triggered only — there is no re-entry conditio
 - c/d: pre-code contract — add "name the nearest existing sibling route and diff your response shape against it" to the required fields (Branch B)
 - c: `implementation-gate` — add a re-entry trigger: implementation touching a file outside the contract's named surfaces re-enters the gate (Branch C)
 [Developed fully at resolve phase]
+
+## Resolution (2026-09-06)
+
+Same cluster as `2026-09-01-bead-closed-green-with-user-facing-entry-point-untested.md` — all
+three branches (no prior-art step, no sibling-route diff, no gate re-entry trigger) are
+`implementation-gate` gaps, filed together as **DevStandard-alse**. No project-local change made;
+this is a shared-skill fix by design (CLAUDE.md: DevStandard changes must not be batched with
+project work). Moved to resolved/ pending DevStandard-alse's evaluation.

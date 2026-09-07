@@ -72,7 +72,23 @@ function initializeTriggers() {
       .create();
     installed++;
 
-    GasLogger.log('triggers.initialized', { onEditCount: 1, timeBasedCount: 2, count: installed });
+    // gts-22ni B1: genuinely-counted, not a hardcoded literal -- a real
+    // ScriptApp.getProjectTriggers() read-back after installation, so a
+    // regression that actually leaves duplicate triggers behind changes
+    // this log's numbers instead of the log unconditionally reporting the
+    // expected-case count regardless of what got installed.
+    var afterTriggers = ScriptApp.getProjectTriggers();
+    var onEditCount = 0;
+    var timeBasedCount = 0;
+    for (var j = 0; j < afterTriggers.length; j++) {
+      var afterHandler = afterTriggers[j].getHandlerFunction();
+      if (afterHandler === 'onActionSheetEdit') {
+        onEditCount++;
+      } else if (afterHandler === 'syncAll' || afterHandler === 'nightlyAdminScanAllTeams') {
+        timeBasedCount++;
+      }
+    }
+    GasLogger.log('triggers.initialized', { onEditCount: onEditCount, timeBasedCount: timeBasedCount, count: installed });
   } catch (e) {
     // gts-u947 (stage regression-verify): the prior try/finally had no catch,
     // so an exception thrown mid-install (ScriptApp trigger-quota/contention,

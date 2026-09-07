@@ -1250,25 +1250,38 @@ function _syncSheetRowToDoc(sheet, row) {
  * @param {string} docId
  * @param {Object} seenN   mutable duplicate-tracking map
  */
-function _parseParagraphAsFloatingAction(para, bodyIdx, docId, seenN) {
+function _parseParagraphAsFloatingAction(para, bodyIdx, docId, seenN, fullTextOverride) {
   // Normalize here too, not just in the soft-return parser: this fast path
   // owns single-token paragraphs, whose action text may still carry \r/\v
   // continuation breaks. Without it the two parsers would hand back the same
   // action with different line-break spellings, and doc-vs-sheet action-text
   // comparisons would spuriously differ (gts-dou2).
-  var rawParaText  = para.getText();
-  var normTracked  = _normalizeLineEndingsTracked(rawParaText);
-  // gts-py21: para.getText() carries no structural trailing '\n' of its own
-  // (Apps Script paragraph boundaries are not literal newline characters in
-  // getText() output) -- the trailing-\n strip formerly here assumed one
-  // existed and stripped it unconditionally, which silently ate a genuine
-  // trailing BLANK continuation line (a soft return typed as the very last
-  // character of the paragraph, which normalizes to a real trailing '\n'
-  // same as any other soft return) every time one was present. Confirmed via
-  // a live doc: "Field: v<SR>\n<blank>" round-tripped through a sync lost its
-  // trailing blank line before this fix, matched exactly.
-  var fullText     = normTracked.text;
-  var fullOffsets  = normTracked.offsets.slice(0, fullText.length);
+  var fullText, fullOffsets;
+  if (fullTextOverride) {
+    // ADR-0027 rule 17: the caller already joined a following body paragraph
+    // in (a markdown-pasted trailing '\' read as SR). fullTextOverride.text
+    // is that joined text; its offsets already carry -1 for every character
+    // this SAME paragraph's own text element cannot back (the join point and
+    // everything absorbed from the next paragraph) -- the existing -1 =
+    // synthetic/unformatted convention this file already uses (gts-zocq)
+    // covers the formatting-degrade this rule's stated scope limit accepts.
+    fullText    = fullTextOverride.text;
+    fullOffsets = fullTextOverride.offsets;
+  } else {
+    var rawParaText  = para.getText();
+    var normTracked  = _normalizeLineEndingsTracked(rawParaText);
+    // gts-py21: para.getText() carries no structural trailing '\n' of its own
+    // (Apps Script paragraph boundaries are not literal newline characters in
+    // getText() output) -- the trailing-\n strip formerly here assumed one
+    // existed and stripped it unconditionally, which silently ate a genuine
+    // trailing BLANK continuation line (a soft return typed as the very last
+    // character of the paragraph, which normalizes to a real trailing '\n'
+    // same as any other soft return) every time one was present. Confirmed via
+    // a live doc: "Field: v<SR>\n<blank>" round-tripped through a sync lost its
+    // trailing blank line before this fix, matched exactly.
+    fullText     = normTracked.text;
+    fullOffsets  = normTracked.offsets.slice(0, fullText.length);
+  }
   // gts-jxrw: only consume space/tab after the colon here, NOT \n — a bare
   // "\s*" would silently swallow the paragraph's first line break, making a
   // bare "AI-N: " immediately followed by a soft-return continuation line
@@ -2229,6 +2242,64 @@ function _parseSoftReturnParagraphActions(para, bodyIdx, docId, seenN, fullText)
   return results;
 }
 
+// ADR-0027 rule 17 (2026-09-05): Markdown's only line-continuation spelling
+// is a trailing '\' before the newline -- content generated as Markdown and
+// pasted into a Doc turns that into a literal '\' before a REAL paragraph
+// break, not a soft return. Read as SR instead of a terminator, but only
+// while an action is already open (a token has matched) -- never opens an
+// action on its own.
+var _MD_BACKSLASH_SR_RE = /\\[ \t]*$/;
+
+/**
+ * Transitively joins `rawParaText` (the origin paragraph's raw text, already
+ * known to carry a token) with following BODY paragraphs/list items while it
+ * ends in '\' + optional [ \t] and nothing else -- unless the next such
+ * paragraph itself starts a new token (gts-jxrw-style guard extended across
+ * the paragraph boundary) or the next body child is not itself a PARAGRAPH/
+ * LIST_ITEM (a TABLE, e.g.). Table cells are never reachable through this
+ * walk -- `body.getChild()` never flattens a cell's paragraphs into the top-
+ * level body -- so rule 17's table-cell exclusion holds by construction, not
+ * by an explicit check here; `_collectTableCellActions` simply never passes
+ * `body`, which is what keeps this helper out of its call path entirely.
+ *
+ * @param {GoogleAppsScript.Document.Body} body
+ * @param {number} startIdx  bodyIdx of the origin paragraph
+ * @param {string} rawParaText  origin paragraph's own para.getText(), untransformed
+ * @returns {{text: string, offsets: Array<number>, consumed: number}}
+ *   offsets[i] === -1 marks a character this rule absorbed (the join point's
+ *   synthetic '\n', or anything from a joined-in paragraph) -- the same
+ *   -1 = synthetic convention _normalizeLineEndingsTracked already uses
+ *   (gts-zocq), read by _extractInlineRuns as unformatted (rule 17's stated,
+ *   accepted formatting-degrade scope limit).
+ */
+function _joinMarkdownBackslashContinuations(body, startIdx, rawParaText) {
+  var tracked = _normalizeLineEndingsTracked(rawParaText);
+  var text    = tracked.text;
+  var offsets = tracked.offsets.slice(0, text.length);
+  var n = body.getNumChildren();
+  var consumed = 0;
+  while (true) {
+    var m = _MD_BACKSLASH_SR_RE.exec(text);
+    if (!m) break;
+    var nextIdx = startIdx + 1 + consumed;
+    if (nextIdx >= n) break;
+    var nextChild = body.getChild(nextIdx);
+    var nextType  = nextChild.getType();
+    var nextIsPara  = nextType === DocumentApp.ElementType.PARAGRAPH;
+    var nextIsList  = nextType === DocumentApp.ElementType.LIST_ITEM;
+    if (!nextIsPara && !nextIsList) break;
+    var nextPara = nextIsPara ? nextChild.asParagraph() : nextChild.asListItem();
+    var nextText = _normalizeLineEndings(nextPara.getText());
+    if (_ACTION_TOKEN_REGEX_ANCHORED.test(nextText)) break; // unrelated new action -- gts-jxrw guard
+    text    = text.slice(0, m.index) + '\n' + nextText;
+    offsets = offsets.slice(0, m.index);
+    offsets.push(-1); // the inserted '\n' join char
+    for (var k = 0; k < nextText.length; k++) offsets.push(-1);
+    consumed++;
+  }
+  return { text: text, offsets: offsets, consumed: consumed };
+}
+
 /**
  * Collects floating actions from a single paragraph/list-item, dispatching
  * to the correct parser based on whether the paragraph has a single leading
@@ -2244,8 +2315,15 @@ function _parseSoftReturnParagraphActions(para, bodyIdx, docId, seenN, fullText)
  *   being silently dropped. A prose paragraph with no token-like prefix is
  *   never pushed. Optional and additive: omitted (every pre-existing caller)
  *   is a no-op, unchanged from before this parameter existed.
+ * @param {GoogleAppsScript.Document.Body} [body]  ADR-0027 rule 17: when
+ *   provided, an already-token-bearing paragraph may transitively absorb
+ *   following body paragraphs (see _joinMarkdownBackslashContinuations).
+ *   Omitted by _collectTableCellActions's call site -- table cells are out
+ *   of this rule's scope by construction, not by an explicit check.
+ * @returns {number} how many extra body children this call absorbed via
+ *   rule 17 -- the caller must skip them, they are not their own paragraph.
  */
-function _collectActionsFromParagraph(para, bodyIdx, docId, seenN, actions, unparseableOut) {
+function _collectActionsFromParagraph(para, bodyIdx, docId, seenN, actions, unparseableOut, body) {
   var raw  = para.getText();
   // gts-py21: no trailing-\n strip -- see _parseParagraphAsFloatingAction's
   // matching comment; stripping it here silently dropped a genuine trailing
@@ -2256,19 +2334,41 @@ function _collectActionsFromParagraph(para, bodyIdx, docId, seenN, actions, unpa
     if (unparseableOut && _ACTION_TOKEN_LOOKS_LIKE_REGEX_ANCHORED.test(text)) {
       unparseableOut.push({ bodyChildIndex: bodyIdx, leadingText: text.split('\n')[0] });
     }
-    return;
+    return 0;
+  }
+
+  var consumed = 0;
+  var fullTextOverride = null;
+  if (body) {
+    var joined = _joinMarkdownBackslashContinuations(body, bodyIdx, raw);
+    if (joined.consumed > 0) {
+      text = joined.text;
+      consumed = joined.consumed;
+      fullTextOverride = { text: joined.text, offsets: joined.offsets };
+    }
   }
 
   // Single token at paragraph start: use existing logic.
   if (tokenCount === 1 && _ACTION_TOKEN_REGEX_ANCHORED.test(text)) {
-    var action = _parseParagraphAsFloatingAction(para, bodyIdx, docId, seenN);
+    var action = _parseParagraphAsFloatingAction(para, bodyIdx, docId, seenN, fullTextOverride);
     if (action) actions.push(action);
-    return;
+    return consumed;
   }
 
   // Multi-token or soft-return (token not at paragraph start): new parser.
+  // fullTextOverride's offsets are not threaded through here -- the
+  // soft-return path (_parseSoftReturnParagraphActions) independently
+  // re-derives its own tracked offsets from para.getText() and already
+  // degrades to fully-unformatted when that length disagrees with `text`'s
+  // line count (its own pre-existing defensive fallback), which a rule-17
+  // join always triggers. Coarser than the fast path's per-character -1
+  // (the whole action loses formatting, not just the joined tail), and
+  // accepted as part of this rule's stated scope limit rather than given a
+  // second offset-threading path for a case machine-generated Markdown is
+  // unlikely to combine with multi-token/intro-line paragraphs anyway.
   var softActions = _parseSoftReturnParagraphActions(para, bodyIdx, docId, seenN, text);
   for (var i = 0; i < softActions.length; i++) actions.push(softActions[i]);
+  return consumed;
 }
 
 /**
@@ -2330,7 +2430,10 @@ function _scanFloatingActions(doc, unparseableOut, conform) {
     }
 
     var para = isPara ? child.asParagraph() : child.asListItem();
-    _collectActionsFromParagraph(para, i, docId, seenN, actions, unparseableOut);
+    // ADR-0027 rule 17: this call may absorb following body children (a
+    // markdown-pasted trailing '\' read as SR) -- skip them, they were
+    // consumed into this action, not their own paragraph.
+    i += _collectActionsFromParagraph(para, i, docId, seenN, actions, unparseableOut, body);
   }
 
   // gts-0wmm / ADR-0031: style-conformance sampling, gated on `conform` (see

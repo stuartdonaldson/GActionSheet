@@ -21,7 +21,7 @@ from scn.ai import ai
 from scn.engine import CheckpointKind, Surface
 from scn.reporter import emit_standalone_event
 from scn.session import ScenarioSession, resolve_auth_file
-from scn.ui import UiDriver
+from scn.ui import UiDriver, text_button, wait_for_visible
 
 DOC = Surface.DOC
 SHEET = Surface.SHEET
@@ -54,8 +54,13 @@ def browser_page(settings):
             viewport={"width": 1280, "height": 900},
         )
         page = ctx.new_page()
+        # gts-funky-auth: same drive->recorder->drive warmup as test_ui_smoke.py's
+        # browser_page fixture -- diagnostic probe for unexpectedly frequent sign-outs.
+        page.goto("https://drive.google.com", wait_until="domcontentloaded")
+        page.goto("https://recorder.google.com", wait_until="domcontentloaded")
         emit_standalone_event(settings, run_id=run_id, name="browser_launch", dur_s=time.monotonic() - t0)
         yield page
+        page.goto("https://drive.google.com", wait_until="domcontentloaded")
         t1 = time.monotonic()
         ctx.close()
         browser.close()
@@ -277,44 +282,19 @@ def test_sidebar_shell_controls(settings, browser_page, request):
         s._post_fixture("uc_c_first_insert")
         card = s.ui.open_sidebar(timeout="45s")
 
-        # Present: all 4 top-level action buttons visible.
-        # gts-70wo/gts-t6hx: this assertion (specifically the Import button)
-        # intermittently timed out at 30s under heavy shared-TEST load
-        # (GAS cold-start variability), while capture_failure's post-timeout
-        # "Visible buttons" diagnostic showed Import WAS present in the frame
-        # — a render-timing race, not a missing/broken control or selector
-        # issue. Session 6 (2026-08-01) reran this test 3x in isolation under
-        # normal load and it passed clean every time (96.9s/56.3s/53.6s, no
-        # reproduction) — confirming the failure is load-correlated, not
-        # deterministic. Per gts-70wo's own AC ("if not [reproduced], extend
-        # the wait_for timeout slightly with a comment noting why"), bumped
-        # 30s -> 45s (matching open_sidebar's own cold-start budget above)
-        # rather than reworking the render-timing handshake for a failure
-        # mode that only manifests under load this harness can't reproduce
-        # on demand.
-        card.frame.get_by_role("button", name=re.compile(r"^sync$", re.I)).wait_for(
-            state="visible", timeout=45000
-        )
-        card.frame.get_by_role("button", name=re.compile(r"^import$", re.I)).wait_for(
-            state="visible", timeout=45000
-        )
-        card.frame.get_by_role("button", name=re.compile(r"^notify$", re.I)).wait_for(
-            state="visible", timeout=45000
-        )
-        card.frame.get_by_role("button", name=re.compile(r"^insert tracker$", re.I)).wait_for(
-            state="visible", timeout=45000
-        )
+        # Present: the 4 top-level action buttons are already proven visible by
+        # other call sites without a redundant wait here (gts-1vho scope note):
+        # open_sidebar() (scn/ui.py:639) polls for Sync on every UI test in the
+        # suite; test_import.py's show_tab('Import')/('Notify') round trips prove
+        # those clickable; insert_tracker_button() (scn/ui.py:968) proves Insert
+        # Tracker. The gts-70wo/gts-t6hx load-timing note that used to justify
+        # these 4 waits applies to those other call sites, not a repeat here.
+        #
         # Absent: removed controls (VerifySync no longer in sidebar)
-        assert card.frame.get_by_role(
-            "button", name=re.compile(r"verifysync", re.I)
-        ).count() == 0
+        assert text_button(card.frame, "VerifySync").count() == 0
         # Absent: navigation/other-surface controls
-        assert card.frame.get_by_role(
-            "button", name=re.compile(r"open sidebar", re.I)
-        ).count() == 0
-        assert card.frame.get_by_role(
-            "button", name=re.compile(r"scan card", re.I)
-        ).count() == 0
+        assert text_button(card.frame, "Open sidebar").count() == 0
+        assert text_button(card.frame, "Scan card").count() == 0
         assert card.frame.get_by_text("Sort", exact=True).count() == 0
         assert card.frame.get_by_text("Filter", exact=True).count() == 0
         # Version label present. BUILD_INFO.version is stamped bare (no leading
@@ -346,9 +326,7 @@ def test_sidebar_blank_doc_no_error(settings, browser_page, request):
         assert card.frame.get_by_text("error with the add-on", exact=False).count() == 0
         assert card.frame.get_by_text("run time error", exact=False).count() == 0
         # Sync button present (add-on loaded successfully)
-        card.frame.get_by_role("button", name=re.compile(r"^sync$", re.I)).wait_for(
-            state="visible", timeout=15000
-        )
+        wait_for_visible(text_button(card.frame, "Sync"), timeout=15000)
     finally:
         s.engine.close()  # trashing via request finalizer, not here (gts-3zl5)
 
@@ -475,19 +453,33 @@ def test_sidebar_header_branding(settings, browser_page, request):
 
 
 # ---------------------------------------------------------------------------
-# test_tab_navigation_docstatus_regression — GTaskSheet-gdll (ADR-0015 slice smoke)
+# test_sidebar_homepage_entry_points_regression — GTaskSheet-gdll (ADR-0015 slice smoke)
 # ---------------------------------------------------------------------------
 
-def test_tab_navigation_docstatus_regression(settings, browser_page, request):
-    """Sidebar navigation regression: homepage entry points + Import/Notify nav round trip.
+def test_sidebar_homepage_entry_points_regression(settings, browser_page, request):
+    """Sidebar homepage entry points regression (GTaskSheet-cw5).
 
-    Part A (cw5 regression): sidebar_sync / sidebar_set_status / sidebar_delete
-    -- the homepage mutation entry points -- still work end-to-end through
-    buildHomepageCard, with observable state verification on TRACKER/SHEET.
+    sidebar_sync / sidebar_set_status / sidebar_delete -- the homepage
+    mutation entry points -- still work end-to-end through buildHomepageCard,
+    with observable state verification on TRACKER/SHEET/DOC.
 
-    Part B: navigate homepage -> Import -> Back -> Notify -> Back via the top
-    action buttons. Sub-cards render; homepage state survives the round trip
-    (raw shell assertions only, G1 -- not ai expectations).
+    gts-ybnd: this test used to be test_tab_navigation_docstatus_regression
+    and also carried a "Part B" navigating homepage -> Import -> Back ->
+    Notify -> Back via the top action buttons, asserting sub-cards render and
+    homepage state survives the round trip. Part B is retired here, not
+    repaired: onShowImport/onShowNotify/onImportBack/onNotifyBack are ALL in
+    ENTRY_POINT_SOURCE_EXEMPT (scn/contract.py) as render-only -- it carried
+    no T17 obligation -- and tests/test_import.py already drives real
+    show_tab('Import') -> show_tab('Back') -> show_tab('Import') round trips
+    (:183, :231-232, :255, :426, :462) with durable import assertions, making
+    Part B's render-only checks redundant. Part B's three assertions were
+    also all the wrong form for a CardService card stack (gts-1vho/gts-ybnd
+    intent review: count()==0/wait_for(state='detached') check DOM presence,
+    not visibility, so they passed vacuously before gts-1vho's locator fix
+    and then failed on an unrelated show_tab navigation-completion race after
+    it -- see gts-1vho's closing comment). Part A (this test, kept in full)
+    is the ONLY call-site for sidebar_delete/onDeleteAction in the suite and
+    carries unique, registry-tracked T17 coverage that must not be lost.
 
     Re-run at the EPIC-D (fnvq) and EPIC-E (s3ga) final-sign-off gates per
     GTaskSheet-gdll AC.
@@ -499,7 +491,7 @@ def test_tab_navigation_docstatus_regression(settings, browser_page, request):
         s._post_fixture("uc_c_pending_sync_refresh")
 
         # --- Part A: homepage entry points -----------------------------------
-        card = s.ui.open_sidebar(timeout="45s")  # buildHomepageCard
+        s.ui.open_sidebar(timeout="45s")  # buildHomepageCard
         s.ui.sidebar_sync(timeout="60s")  # ENTRY POINT: Sync button (onSyncNow)
         s.sync()  # durable convergence to ActionSheet (§16.11 #4)
 
@@ -511,8 +503,16 @@ def test_tab_navigation_docstatus_regression(settings, browser_page, request):
 
         # ENTRY POINT: per-row sidebar status control — card action onSetActionStatus
         # (the Playwright click drives the card button -> onSetActionStatus -> sidebarSetStatus)
+        # gts-4er4: same race as gts-pare/gts-h7br (see test_status_mutation_only_
+        # mutated_row above) -- the fix there was never propagated here. A 15s
+        # timeout on sidebar_set_status is under the observed 12.3s-23.5s
+        # sidebar.status-set.complete total for this hasTracker=True shape, and
+        # UiDriver.sidebar_set_status's busy-wait silently swallows that timeout, so
+        # the immediate s.verify(on=TRACKER) below raced the still-pending
+        # insert_tracker_table write ("row still Open"). Mirror both parts of that
+        # fix: 45s budget + _checkpoint_with_tracker_retry for the TRACKER read.
         new_status = "In Progress" if a1.status != "In Progress" else "Open"
-        s.ui.sidebar_set_status(a1, new_status, timeout="15s")
+        s.ui.sidebar_set_status(a1, new_status, timeout="45s")
         a1.status = new_status
         s.sync()  # converge async mutation to doc + tracker
 
@@ -525,7 +525,7 @@ def test_tab_navigation_docstatus_regression(settings, browser_page, request):
         s.verify(a2, on=TRACKER, tag="[gdll baseline]", entry_point="syncDocument.onSyncNow")
         s.verify(a3, on=TRACKER, tag="[gdll baseline]")
         s.verify_consistency(scope=DOC)
-        s.checkpoint(INTEGRITY)
+        _checkpoint_with_tracker_retry(s, INTEGRITY)
 
         # ENTRY POINT: per-row sidebar delete control (sidebarDeleteAction)
         # sidebarDeleteAction removes the floating-action paragraph from the doc
@@ -545,39 +545,6 @@ def test_tab_navigation_docstatus_regression(settings, browser_page, request):
         assert a2.action_id not in remaining_ids, (
             f"Expected {a2.action_id!r} removed from ActionSheet after sidebarDeleteAction; "
             f"still present: {remaining_ids}"
-        )
-
-        # --- Part B: Import/Notify navigation round trip ---------------------
-        # Click Import → import card renders (no homepage Sync button visible).
-        s.ui.show_tab("Import")
-        card.frame.get_by_role(
-            "button", name=re.compile(r"^sync$", re.I)
-        ).wait_for(state="detached", timeout=10000)
-        assert card.frame.get_by_role(
-            "button", name=re.compile(r"^sync$", re.I)
-        ).count() == 0, "Homepage Sync button must not render on the Import card"
-        assert card.frame.get_by_text("Actions for this document", exact=False).count() == 0
-        # Back → homepage restored.
-        s.ui.show_tab("Back")
-        card.frame.get_by_role("button", name=re.compile(r"^sync$", re.I)).wait_for(
-            state="visible", timeout=10000
-        )
-
-        # Click Notify → notify card renders.
-        s.ui.show_tab("Notify")
-        card.frame.get_by_text("Notify — coming soon", exact=False).wait_for(
-            state="visible", timeout=10000
-        )
-        assert card.frame.get_by_role(
-            "button", name=re.compile(r"^sync$", re.I)
-        ).count() == 0, "Homepage Sync button must not render on the Notify card"
-        # Back → homepage; 3 anchored - 1 deleted = 2 floating actions remain.
-        s.ui.show_tab("Back")
-        card.frame.get_by_role("button", name=re.compile(r"^sync$", re.I)).wait_for(
-            state="visible", timeout=10000
-        )
-        card.frame.get_by_text("Actions for this document (2)", exact=False).wait_for(
-            state="visible", timeout=10000
         )
     finally:
         s.engine.close()  # trashing via request finalizer, not here (gts-3zl5)

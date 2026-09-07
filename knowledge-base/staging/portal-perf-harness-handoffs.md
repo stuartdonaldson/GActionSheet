@@ -263,3 +263,29 @@ it being observable; it is not evidence that AC-1 holds. The verdict is still op
 `gts-avvl` fix carries `regression=pending` and one deliberately uncovered branch
 (`_handleMarkDocNotFound`'s zero-Actions-row mirror, owned by `gts-x1ka`, now P0 and ready). A
 green gate does not discharge that; `gts-x1ka` does.
+
+### Stage 2 review gate — CONFIRMED 2026-09-06, `gts-zxes` closed, stage 2 done
+
+Operator confirmed AC-1 on the third attempt: every action appears exactly once in the All teams
+view. The gate that stalled the plan since 2026-09-02 (two prior attempts, one INCONCLUSIVE on a
+P0 that has since been fixed and deployed) is now passed. `gts-zxes` closed — see its bd comment
+and close reason for the full AC-1..AC-5 assessment (AC-4's black-box oracle stays deferred to
+`gts-m8ll`; AC-5/no-regression stays `regression=pending` per Backstop default). Stage 2 is
+**done**. Stage 3 (`gts-lkaa`, `gts-l632`, `gts-m8ll`) is authored against this now-frozen AC and
+is unblocked — `gts-a37j`'s waiver (below) also clears stage 3's operator check.
+
+### Stage 1 — CLOSED authored-deferred 2026-09-06 (`gts-a37j` waived)
+
+Operator waived `gts-a37j`: this environment will not get a Shared Drive, two domain-managed
+Google Groups, live GIS ID tokens per identity, and the HMAC assertion-signing key provisioned
+for one test fixture. `gts-vkui` and `gts-s1j5` closed following `gts-29zs`'s precedent — every
+identity-gated AC is authored, SKIP-when-unconfigured, and stays permanently SKIP rather than
+blocked-pending. See each bead's close reason for the per-AC breakdown. Stage 1 is **done** (not
+"blocked" — the blocking condition is now a permanent, accepted one, not a pending one).
+
+Same waiver also discharges stage 3's operator check (§3 above: "blocked by `gts-a37j`" — the
+de-dupe-under-a-verified-identity data-side check stays permanently un-runnable in this
+environment; `gts-lkaa`/`gts-l632` cover what's runnable without it).
+
+`gts-zai6` (related, same class — non-deployer browser-auth fixture for add-on entry-point tests)
+is **not** covered by this waiver; it remains open, separate scope.

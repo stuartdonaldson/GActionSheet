@@ -85,7 +85,57 @@ def pytest_collect_file(file_path, parent):
         return None
     if _TRACKER_ID_SHAPE_RE.match(name):
         return _TrackerIdBlockedFile.from_parent(parent, path=file_path)
+    if name not in RAW_BUTTON_LOCATOR_ALLOWLIST and _RAW_BUTTON_LOCATOR_RE.search(
+        file_path.read_text(encoding="utf-8")
+    ):
+        return _RawButtonLocatorBlockedFile.from_parent(parent, path=file_path)
     return None
+
+
+# --- gts-1vho / AC4: block a new raw get_by_role("button", name=...) in tests/ ------
+#
+# gts-tjzn (commit 3a03965) fixed scn/ui.py's shared UI helpers to locate CardService
+# text buttons by role + has_text filter (scn/ui.py's _text_button()/text_button()),
+# because .setAltText() makes the ARIA accessible name diverge from the visible label
+# for these buttons -- get_by_role("button", name=...) silently matches nothing, and a
+# negative assertion built on it (count()==0, wait_for(state="detached")) is satisfied
+# VACUOUSLY. gts-1vho found the same broken pattern hand-copied into test_sidebar.py's
+# test bodies, bypassing the fixed driver helper entirely, three test survivors deep.
+# This hook is the durable half of that fix (scn/ui.py already documents the rule in
+# prose -- GTaskSheet-3zl5 -- and it was still violated; prose alone is not enough
+# here): stop the NEXT raw name= locator against a text button from landing in tests/.
+#
+# This is a simple source-text regex, not an AST-based check (matching the H11 hook's
+# own filename-shape heuristic above rather than reaching for a heavier tool) -- it
+# will not catch an obfuscated construction (e.g. building the locator across several
+# variables), but that gap is accepted the same way H11 accepts its own: a human
+# reviewer is the backstop for anything this cheap check misses.
+#
+# RAW_BUTTON_LOCATOR_ALLOWLIST is the carve-out: scn/ui.py's own module docstring
+# (GTaskSheet-3zl5) notes name= matching IS correct for an icon-only/image button
+# with no visible text, where accessible name is the only signal. No test file uses
+# that shape today (checked at authoring time) -- add a filename here only for a
+# reviewed, deliberate icon-only-button case, not to silence this check on a
+# text-bearing button.
+RAW_BUTTON_LOCATOR_ALLOWLIST: frozenset[str] = frozenset()
+
+_RAW_BUTTON_LOCATOR_RE = re.compile(
+    r"""get_by_role\(\s*["']button["']\s*,\s*name\s*="""
+)
+
+
+class _RawButtonLocatorBlockedFile(pytest.File):
+    """A collectible standing in for a file with a raw button name= locator."""
+
+    def collect(self):
+        raise self.CollectError(
+            f"{self.path.name}: raw get_by_role('button', name=...) locator found "
+            "(gts-1vho / AC4) -- CardService text buttons must be located by visible "
+            "text via scn.ui.text_button()/_text_button(), not accessible name, "
+            "because .setAltText() diverges from the label and name= matching "
+            "silently matches nothing (see scn/ui.py's GTaskSheet-3zl5 convention "
+            "block). Use scn.ui.text_button(frame, label) instead."
+        )
 
 
 # --- gts-y1eg: progress counter + duration/baseline instrumentation state --
@@ -205,20 +255,30 @@ def pytest_runtest_logreport(report):
         phases[report.when] = report.duration
         if report.when == "call" or (report.when == "setup" and report.outcome != "passed"):
             _duration_outcome[nodeid] = report.outcome
-        if report.when == "call":
-            # gts-u6ew.6/.7 (H6/H7): pytest_runtest_makereport (below) has
-            # already stamped these onto the call-phase report's
-            # user_properties by the time this hook fires for it (pytest
+        if report.when == "call" or (report.when in ("setup", "teardown") and report.outcome != "passed"):
+            # gts-u6ew.6/.7 (H6/H7) + gts-9bua (H6 setup/teardown gap):
+            # pytest_runtest_makereport (below) has already stamped
+            # outcome_class onto the call-phase report's user_properties
+            # unconditionally, and onto a failed setup/teardown report's
+            # user_properties, by the time this hook fires for it (pytest
             # calls makereport, THEN fires logreport with the report it
-            # built) -- read them back here, once, rather than re-deriving.
+            # built) -- read it back here, once, rather than re-deriving.
+            # The `report.outcome != "passed"` guard on setup/teardown
+            # mirrors _duration_outcome's own precedence just above: a
+            # passing teardown must not clobber a setup-phase failure's
+            # classification with PASS (teardown still runs -- and passes
+            # -- after a failed setup), while a genuine teardown failure
+            # (setup+call both passed) still overwrites call's PASS with
+            # its own class, since that failure is the one that matters.
             props = dict(report.user_properties)
             if "outcome_class" in props:
                 _duration_outcome_class[nodeid] = props["outcome_class"]
-            attempts = [
-                int(v) for k, v in report.user_properties if k == "http.attempts"
-            ]
-            if attempts:
-                _duration_attempts[nodeid] = sum(attempts)
+            if report.when == "call":
+                attempts = [
+                    int(v) for k, v in report.user_properties if k == "http.attempts"
+                ]
+                if attempts:
+                    _duration_attempts[nodeid] = sum(attempts)
         if report.when != "teardown":
             return
 
@@ -344,18 +404,30 @@ def pytest_runtest_makereport(item, call):
     """
     outcome = yield
     report = outcome.get_result()
-    if report.when == "call":
-        # gts-u6ew.6 (H6): classify this test's outcome (scn.outcomes.classify
-        # -- the one owning helper, I12) and stamp it as a user_property, so
-        # both the JUnit XML and tests/duration_instrumentation.py's per-test
-        # JSONL record (pytest_runtest_logreport fires after this hook, on
-        # this same report object) carry PASS/ASSERTION_FAILURE/BOUNDARY_FAULT
-        # without a second classification path. A non-failed call phase
-        # (passed or skipped) classifies as PASS -- the raw pytest outcome
+    if report.when == "call" or (report.when in ("setup", "teardown") and report.failed):
+        # gts-u6ew.6 (H6) + gts-9bua: classify this phase's outcome
+        # (scn.outcomes.classify -- the one owning helper, I12) and stamp it
+        # as a user_property, so both the JUnit XML and
+        # tests/duration_instrumentation.py's per-test JSONL record
+        # (pytest_runtest_logreport fires after this hook, on this same
+        # report object) carry PASS/ASSERTION_FAILURE/BOUNDARY_FAULT without
+        # a second classification path. A non-failed call phase (passed or
+        # skipped) classifies as PASS -- the raw pytest outcome
         # ("passed"/"skipped") is preserved separately on the JSONL record's
         # existing `outcome` field, so nothing is lost; this property only
         # ever needs to answer "was this a boundary fault," which a skip
         # never is.
+        #
+        # gts-9bua (H6 setup/teardown gap): a setup- or teardown-phase
+        # failure (fixture/preflight error, or a BoundaryFault surfaced by a
+        # fixture's own teardown) never reaches a "call" report at all --
+        # pytest skips "call" entirely when "setup" fails -- so it used to
+        # leave outcome_class=null for exactly the population a boundary
+        # fault lives in (F-B). Only stamp setup/teardown when they actually
+        # failed: an always-on stamp there would also fire on every ordinary
+        # passing setup/teardown, which carries no exception to classify and
+        # would just be PASS noise pytest_runtest_logreport's precedence
+        # guard (above) already has to filter back out.
         exc = call.excinfo.value if (call.excinfo is not None and report.failed) else None
         report.user_properties.append(("outcome_class", classify(exc)))
     if report.when != "call" or not report.failed:
@@ -428,7 +500,7 @@ def _session_is_no_live_session(session: pytest.Session) -> bool:
 
     Opt-in-to-skip, not opt-in-to-run (gts-85x3.1's safety net stays the
     default): a plain `pytest` invocation of an offline-only module (e.g.
-    tests/test_document_export_harness.py) needs no live Google/GAS session
+    tests/doc_export_wip/test_document_export_harness.py) needs no live Google/GAS session
     and must not block on one, but a mixed run that pulls in even one
     unmarked (live-session) test still gets the full live-session preflight
     -- marking one file doesn't opt the whole suite out.

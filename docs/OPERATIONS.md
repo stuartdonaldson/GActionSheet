@@ -379,15 +379,28 @@ golden `doc:` header errors naming that.
 ### Test tiers
 
 Every collected test belongs to exactly one tier, decided by one **opt-in** marker and its
-**auto-derived** complement (`gts-aqpk`):
+**auto-derived** complement (`gts-aqpk`), minus whatever `doc_export_wip` (below) currently
+excludes:
 
 | Tier | Selector | Marker source | Size / cost |
 |---|---|---|---|
-| **fast** | `pnpm run test:fast` (`-m "no_live_session and not slow"`) | opt-in | 626 tests, ~25 s, zero network |
-| **local** | `pnpm run test:local` (`-m no_live_session`, `-n 4 --dist worksteal`) | opt-in | 716 tests, ~36 s parallel (~65 s serial), zero network |
-| **live** | `pnpm run test:live` (`-m live`) | auto-derived | 421 tests, hours — real GAS/Drive round trips. **Serial by decision — see Parallelism below** |
+| **fast** | `pnpm run test:fast` (`-m "no_live_session and not slow and not doc_export_wip"`) | opt-in | 710 tests, zero network |
+| **local** | `pnpm run test:local` (`-m "no_live_session and not doc_export_wip"`, `-n 4 --dist worksteal`) | opt-in | 710 tests, zero network |
+| **live** | `pnpm run test:live` (`-m "live and not doc_export_wip"`) | auto-derived | 399 tests, hours — real GAS/Drive round trips. **Serial by decision — see Parallelism below** |
 | **regression (merge-gate)** | `pnpm run test:regression` (`test:local -- --ff` then, only on success, `test:live -- --ff`) | — | the sanctioned `H1`/`H13` full-suite entry point (`gts-u6ew.1`/`.2`) — opens no live session unless `test:local` is green; both tiers run failure-first. `CLAUDE.md` Backstop rules and the implementation-gate skill cite this, not a raw `pytest` invocation |
-| **everything (one invocation, ungated)** | `pnpm run test:full` | — | all 1137 + the Playwright specs, in a single pytest call with no tier gate between them — kept for ad hoc use; **not** the cited merge-gate command (see `test:regression` above) |
+| **everything (one invocation, ungated)** | `pnpm run test:full` | — | all 1226 + the Playwright specs, in a single pytest call with no tier gate between them, `doc_export_wip` included — kept for ad hoc use; **not** the cited merge-gate command (see `test:regression` above) |
+
+**`doc_export_wip` (`gts-oi33`, `gts-funky-scope-cut`) excludes 117 tests** across
+`tests/doc_export_wip/test_document_export.py`, `tests/doc_export_wip/test_export_dialog.py` and
+`tests/doc_export_wip/test_document_export_harness.py` from `test:fast`, `test:local` and
+`test:live` (and therefore `test:regression`/merge-gate) while the document-export feature is out
+of scope until further notice, tracked toward a sub-app/sub-project factor-out
+(`gts-6zed`/`gts-hcic`/`gts-odpk`). The three files were physically relocated under
+`tests/doc_export_wip/` so `test:fast`/`test:local`/`test:live` (which now also pass
+`--ignore=tests/doc_export_wip`) never collect them at all — not merely deselect them by marker,
+belt-and-suspenders with the marker filter that stays in place. The files are unaffected otherwise
+and remain directly runnable, e.g. `pytest tests/doc_export_wip/test_document_export.py`.
+`test:full` still includes them. Revisit once back in scope.
 
 **`no_live_session` is the only marker anyone applies by hand**, once per module as
 `pytestmark = pytest.mark.no_live_session`, and only for a module proven to make no live
@@ -401,13 +414,14 @@ own: the existing gate already does the work a separate conftest would have done
 
 **`live` is never written in a test file.** `tests/conftest.py::pytest_collection_modifyitems`
 stamps it on every collected item that does not carry `no_live_session`. Two consequences worth
-knowing: classification is total by construction (fast+local and live partition the suite
-exactly — 716 + 421 = 1137), and **a new test file with no marker at all lands in `live`**,
+knowing: classification is total by construction (`no_live_session` and `live` partition the
+suite exactly — 800 + 426 = 1226, before `doc_export_wip` further excludes 117 from the tiers
+above), and **a new test file with no marker at all lands in `live`**,
 which is the safe default: it pays the pre-flight and round-trip cost it may or may not need,
 rather than silently joining a tier that skips the pre-flights it depends on. Nothing needs
 updating when a test file is added.
 
-**`slow` is a cost attribute, not a tier.** `tests/test_document_export_harness.py` is
+**`slow` is a cost attribute, not a tier.** `tests/doc_export_wip/test_document_export_harness.py` is
 genuinely network-free but takes ~52 s on its own (it spawns a fresh `python scripts/...`
 subprocess per test), which is most of the local tier's wall time. It carries
 `[pytest.mark.no_live_session, pytest.mark.slow]`; `test:fast` excludes it to hold a sub-30 s
@@ -437,7 +451,7 @@ session re-derives them.
 | Selector | serial | `-n 4 --dist worksteal` | verdict |
 |---|---|---|---|
 | local (`-m no_live_session`, 716) | 64.8 s (72 s wall) | **36.4 s (44 s wall)** | **parallel — 1.8x** |
-| `tests/test_document_export_harness.py` alone (90) | 47.7 s (55 s wall) | **23.8 s @ `-n 6`** | the whole of the win |
+| `tests/doc_export_wip/test_document_export_harness.py` alone (90) | 47.7 s (55 s wall) | **23.8 s @ `-n 6`** | the whole of the win |
 | fast (`-m "no_live_session and not slow"`, 626) | 23.7 s | 23.2 s | **serial — no gain** |
 | live (`-m live`, 421) | — | — | **serial — unsafe, see below** |
 

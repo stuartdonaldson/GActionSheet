@@ -3274,6 +3274,21 @@ function setupTestFixtures(scenario, data) {
         // otherwise needs a genuinely crashed 6-minute execution to produce.
         // `patch` is shallow-merged; `clear:true` wipes the feature's
         // properties entirely (fresh-scan precondition).
+        //
+        // gts-nhx8 / gts-xqls: `passBudgetMs` (a number, or null to clear)
+        // sets/deletes ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP, which
+        // src/AdminDocScan.js's _passBudgetMs() honours in place of the real
+        // 4-minute ADMIN_DOC_SCAN_PASS_BUDGET_MS. Applied independently of
+        // clear/patch (checked first, and not an early return) so a test can
+        // set the override in the same call that clears prior state.
+        if (Object.prototype.hasOwnProperty.call(data, 'passBudgetMs')) {
+          var assBudgetProps = PropertiesService.getScriptProperties();
+          if (data.passBudgetMs === null) {
+            assBudgetProps.deleteProperty(ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP);
+          } else {
+            assBudgetProps.setProperty(ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP, String(data.passBudgetMs));
+          }
+        }
         if (data.clear) {
           _clearScanState();
           _TF_RESULT = { tag: 'fixture.admin_scan_set_state', data: { state: null } };

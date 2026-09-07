@@ -51,3 +51,17 @@ Root cause B: no procedure requires bounding a data-exposure query by the deploy
 
 ## Outstanding
 The 86 leaked events have not been purged. This LL cannot be resolved while the exposure stands.
+
+## Resolution (2026-09-06)
+
+Operator direction: this is a "how to use GasLogger" issue, not a CLAUDE.md rule — addressed as
+code comments at the point of use rather than a policy document. Applied:
+- `src/GasLogger.js` module docstring + the `log()` function itself now carry an explicit warning:
+  never pass `e.message`/`String(e)` from a catch block on a document-content-reading path, with a
+  pointer back to this incident.
+- The concrete call site (`src/AdminDocScan.js` `_quickMatchActionDoc`'s catch block) already
+  carried this same warning as of the incident's same-day fix — confirmed still present.
+- Filed **gts-ywbm** — `GasLogger.logError(tag, e, extra)`, a safe-by-construction API (structural
+  fix; the comments are an interim mitigation, not a substitute).
+- Filed **gts-31wl** — purge the 86 leaked events from Axiom dataset `nuuts` (operator action,
+  requires dashboard access; still outstanding).

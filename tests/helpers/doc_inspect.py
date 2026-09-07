@@ -23,6 +23,7 @@ from dataclasses import dataclass, field as _dc_field
 
 import docx
 from docx.oxml.ns import qn
+from docx.shared import Emu
 
 _SECTION_HEADING = "=== Tracked Actions ==="
 _EMAIL_RE = re.compile(r'[\w.+\-]+@[\w\-]+(?:\.[a-z]{2,})+', re.IGNORECASE)
@@ -46,6 +47,14 @@ _FIELD_LINE_RE = re.compile(
     r'^([A-Z][A-Za-z0-9_-]*(?: [A-Z][A-Za-z0-9_-]*)*):(?:([ \t])(.*))?$'
 )
 _FIELD_NAME_MAX = 32
+
+# ADR-0027 rule 17 (2026-09-05): Markdown's only line-continuation spelling is
+# a trailing '\' before the newline -- content generated as Markdown and
+# pasted into a Doc turns that into a literal '\' before a REAL paragraph
+# break, not a soft return. Read as SR instead of a terminator, but only
+# while an action is already open (a token has matched) -- this never opens
+# an action on its own, and never crosses into a table cell.
+_MD_BACKSLASH_SR_RE = re.compile(r'\\[ \t]*$')
 
 _CHIP = '\x00'  # stands in for a PERSON chip while the header line is parsed
 
@@ -188,14 +197,32 @@ def _has_image(p_el) -> bool:
 def status_icon_sizes_pt(document: docx.Document) -> list[tuple[float, float]]:
     """gts-bxrt: (width_pt, height_pt) for every inline image in the document,
     document order -- the size oracle for the new 'Status Icon Size' Config
-    row, distinct from `_has_image`'s presence-only check above. Uses
-    python-docx's own `inline_shapes` (EMU-backed `Length`, `.pt` converts),
-    not manual XML walking, since exact dimensions (not just drawing
-    presence) are what's under test here."""
-    return [
-        (shape.width.pt, shape.height.pt)
-        for shape in document.inline_shapes
-    ]
+    row, distinct from `_has_image`'s presence-only check above.
+
+    gts-ng6z: originally used python-docx's own `inline_shapes`, whose fixed
+    XPath (`//w:p/w:r/w:drawing/wp:inline`) requires the drawing's run to be
+    a *direct* child of `w:p` and the drawing to be `wp:inline`. Confirmed
+    against real synced-doc exports: SyncManager.js's status icon is
+    `wp:inline`, but the immediately-following `updateTextStyle` link
+    request wraps its run in a `w:hyperlink`, making it a grandchild of
+    `w:p` -- invisible to `inline_shapes`. This walks all descendants (same
+    reach as `_has_image`, above) and reads `wp:extent` directly off
+    whichever wraps the drawing -- `wp:inline` or `wp:anchor` -- rather than
+    relying on `inline_shapes`'s narrower reach."""
+    sizes = []
+    for el in document.element.body.iter():
+        tag = _local(el.tag)
+        if tag not in ('inline', 'anchor'):
+            continue
+        extent = el.find(qn('wp:extent'))
+        if extent is None:
+            continue
+        cx = extent.get('cx')
+        cy = extent.get('cy')
+        if cx is None or cy is None:
+            continue
+        sizes.append((Emu(int(cx)).pt, Emu(int(cy)).pt))
+    return sizes
 
 
 def _container_of(p_el) -> str:
@@ -290,13 +317,47 @@ def _finish_record(base: ParsedAction, rest: str, chips, chip_i: int) -> ParsedA
     return base
 
 
-def _parse_paragraph(p_el, index: int, emails, urls) -> list[ParsedAction]:
-    text, spans, chips = _segments(p_el, emails, urls)
+def _shift_spans(spans, offset: int):
+    return [(s + offset, e + offset, url) for s, e, url in spans]
+
+
+def _try_join_markdown_backslash_continuations(text, spans, chips, p_els, i, emails, urls):
+    """ADR-0027 rule 17: transitively join this (already-token-bearing)
+    paragraph with following body paragraphs while it ends in '\\' + optional
+    [ \\t] and nothing else, unless the next paragraph itself starts a new
+    token (gts-jxrw-style guard) or crosses out of the current container
+    (e.g. into a table cell -- rule 17 excludes table cells entirely).
+
+    Returns (text, spans, chips, consumed) -- consumed is how many extra
+    ``w:p`` elements were absorbed, for the caller to skip.
+    """
+    consumed = 0
+    while True:
+        m = _MD_BACKSLASH_SR_RE.search(text)
+        if not m:
+            break
+        nxt = i + 1 + consumed
+        if nxt >= len(p_els):
+            break
+        if p_els[nxt].getparent() is not p_els[i + consumed].getparent():
+            break  # never cross into/out of a table cell or other container
+        next_text, next_spans, next_chips = _segments(p_els[nxt], emails, urls)
+        next_lead = len(next_text) - len(next_text.lstrip(' \t'))
+        if _TOKEN_RE.match(next_text[next_lead:]):
+            break  # next paragraph starts its own, unrelated action
+        base_text = text[:m.start()]
+        offset = len(base_text) + 1  # +1 for the inserted '\n' join char
+        text = base_text + '\n' + next_text
+        spans = spans + _shift_spans(next_spans, offset)
+        chips = chips + next_chips
+        consumed += 1
+    return text, spans, chips, consumed
+
+
+def _parse_paragraph_text(text, spans, chips, container, has_status_icon, index) -> list[ParsedAction]:
     if not text.strip():
         return []
 
-    container = _container_of(p_el)
-    has_status_icon = _has_image(p_el)
     token_count = len(_TOKEN_COUNT_RE.findall(text))
 
     lead = len(text) - len(text.lstrip(' \t'))
@@ -403,9 +464,25 @@ def floating_actions(document: docx.Document) -> list[ParsedAction]:
     action but fails the grammar (``error=UNPARSEABLE``, rule 6).
     """
     emails, urls = _rel_maps(document.part)
+    p_els = list(document.element.body.iter(qn('w:p')))
     results: list[ParsedAction] = []
-    for index, p_el in enumerate(document.element.body.iter(qn('w:p'))):
-        results.extend(_parse_paragraph(p_el, index, emails, urls))
+    i = 0
+    while i < len(p_els):
+        p_el = p_els[i]
+        text, spans, chips = _segments(p_el, emails, urls)
+        if not text.strip():
+            i += 1
+            continue
+        container = _container_of(p_el)
+        has_status_icon = _has_image(p_el)
+        consumed = 0
+        # rule 17: only a paragraph that already carries a token is "open" --
+        # this never starts an action, and table cells are out of scope.
+        if container != 'table-cell' and _TOKEN_COUNT_RE.search(text):
+            text, spans, chips, consumed = _try_join_markdown_backslash_continuations(
+                text, spans, chips, p_els, i, emails, urls)
+        results.extend(_parse_paragraph_text(text, spans, chips, container, has_status_icon, i))
+        i += 1 + consumed
     return results
 
 

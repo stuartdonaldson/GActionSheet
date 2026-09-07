@@ -4,21 +4,17 @@
 Beads own all state (AC, `stage:` grouping, `model:`, `human`). This document holds only
 sequencing rationale, deliverable previews and handoff notes.
 
-**Status:** Stages 4-9 complete as of 2026-09-02 (agent-launchable orchestration run — `gts-5kyu`, `gts-hztp`*, `gts-p9ra`, `gts-232z`, `gts-h7br`, `gts-d6nz`, `gts-aqpk`, `gts-xvgl`, `gts-e34d`, `gts-9a4j`, `gts-xgms`). Stage 1 `access-resolution` opened 2026-09-02 and remains **blocked, not closed**. Stage 2 `all-teams-view` executed 2026-09-02 and is **not closed** — the code is built, deployed and evidenced; it is waiting on one human look. See the Handoff log. *`gts-hztp` is the one stage-4-9 exception: closed as far as an agent could take it, but left OPEN pending `gts-tz3j` rather than force-closed over an undischarged integrity obligation.
-**Next Step:** four, independent of each other.
-1. **`gts-zxes`'s Operator check — now unblocked.** `gts-avvl`, the P0 that made the 2026-09-02 gate
-   inconclusive, is fixed and deployed to TEST as **v0.2.3.95**. Five minutes, needs a human and
-   nothing else. Open <https://nuuc-it.github.io/Static/pub/AS-sit/>, sign in, pick **All teams**.
-   Read the *re-run precondition* block at the end of the handoff doc first — the three destroyed
-   registrations must be re-tracked, and `Action Sync > Sync` must be run by hand because the
-   background trigger is off (`gts-bxa6`). This is the AC-freeze gate; stage 3 cannot be authored
-   until it passes.
-2. `gts-x1ka` (**P0, ready**) — the `[TST]` twin of `gts-avvl`, unblocked by its close. It carries
+**Status:** Stages 4-9 complete as of 2026-09-02 (agent-launchable orchestration run — `gts-5kyu`, `gts-hztp`*, `gts-p9ra`, `gts-232z`, `gts-h7br`, `gts-d6nz`, `gts-aqpk`, `gts-xvgl`, `gts-e34d`, `gts-9a4j`, `gts-xgms`). **Stage 1 `access-resolution` and stage 2 `all-teams-view` both closed 2026-09-06** — see the Handoff log's "CONFIRMED"/"CLOSED authored-deferred" entries. *`gts-hztp` is the one stage-4-9 exception: closed as far as an agent could take it, but left OPEN pending `gts-tz3j` rather than force-closed over an undischarged integrity obligation.
+**Next Step:** two, independent of each other.
+1. `gts-x1ka` (**P0, ready**) — the `[TST]` twin of `gts-avvl`, unblocked by its close. It carries
    one branch the fix deliberately left uncovered (`_handleMarkDocNotFound`'s zero-Actions-row
    DocData mirror) plus an open GAS-side red-first obligation. It belongs to the neighbour plan's
    `sync-coverage` stage, but it gates this plan's confidence in the gate above.
-3. `gts-a37j` (`human`, P1) — provision the verified-identity + Shared-Drive test fixture. It blocks both stage-1 beads and stage 3's *automated* coverage. **Scope correction (2026-09-02):** it blocks the test harness, not a human — see the stage-2 handoff.
-4. `gts-tz3j` (**human, P1**) — a decision this session's run surfaced, not a plan stage: an `[IMP]` bead's close-time deploy can make its `[TST]` twin's PROVEN-TO-FAIL obligation undischargeable without violating no-shared-context. Blocks `gts-hztp` closing and, transitively, `gts-dmk5` (stage 6) ever starting.
+2. `gts-tz3j` (**human, P1**) — a decision this session's run surfaced, not a plan stage: an `[IMP]` bead's close-time deploy can make its `[TST]` twin's PROVEN-TO-FAIL obligation undischargeable without violating no-shared-context. Blocks `gts-hztp` closing and, transitively, `gts-dmk5` (stage 6) ever starting.
+
+Resolved 2026-09-06: stage 2's AC-1 confirmed by operator look (`gts-zxes` closed); `gts-a37j`
+waived by operator (`gts-vkui`/`gts-s1j5` closed authored-deferred, following `gts-29zs`'s
+precedent) — stage 3 (`gts-lkaa`/`gts-l632`/`gts-m8ll`) is now unblocked on both counts.
 
 ## In plain language
 
@@ -64,10 +60,10 @@ value/risk evaluation, not in an execution stage.
 
 | # | Stage | Bead | Status | Title |
 |---|---|---|---|---|
-| 1 | `access-resolution` | `gts-vkui` | ◐ | [TST] Access resolution: parity, single-Directory-call, and cache-staleness coverage |
-| 1 | `access-resolution` | `gts-s1j5` | ◐ | [TST] Regression coverage for Shared-Drive-inherited group access resolution |
-| 1 | `access-resolution` | `gts-a37j` | ○ | [INF] `human` — Provision the verified-identity test fixtures that gate access-resolution coverage |
-| 2 | `all-teams-view` | `gts-zxes` | ◐ | [IMP] All-teams aggregate view + team-access resolution perf fix |
+| 1 | `access-resolution` | `gts-vkui` | ✅ | [TST] Access resolution: parity, single-Directory-call, and cache-staleness coverage — closed authored-deferred |
+| 1 | `access-resolution` | `gts-s1j5` | ✅ | [TST] Regression coverage for Shared-Drive-inherited group access resolution — closed authored-deferred |
+| 1 | `access-resolution` | `gts-a37j` | ✅ | [INF] `human` — waived 2026-09-06, not provisioned |
+| 2 | `all-teams-view` | `gts-zxes` | ✅ | [IMP] All-teams aggregate view + team-access resolution perf fix — AC-1 confirmed, closed |
 | 3 | `all-teams-coverage` | `gts-lkaa` | ○ | [TST] Regression coverage for All-teams aggregate view + resolver de-dupe |
 | 3 | `all-teams-coverage` | `gts-l632` | ○ | [TST] Playwright coverage: All-teams grouped/collapsible view + expand/collapse-all |
 | 3 | `all-teams-coverage` | `gts-m8ll` | ○ | [IMP] Instrument `_readTeamDataRows` / spreadsheet-open count so `gts-zxes` AC-4 has a black-box oracle |
@@ -144,23 +140,23 @@ any future stage's `[TST]` bead hits the same wall. `gts-hztp` stays open, not c
 
 ### 1 — `access-resolution`
 
-**Deliverable:** ~~the Shared-Drive-inherited group-access fix shipped in `76d1b98` becomes provable~~ — **corrected at handoff (2026-09-02):** the coverage is *authored* but not *provable* in this environment. No Shared-Drive-hosted TeamData folder and no verified-identity fixture exist, so every load-bearing assertion SKIPs. What the stage actually delivered: the full assertion set exists and runs unmodified the moment the fixture is provisioned (`gts-a37j`), plus the one AC that needed neither — `flush_access_cache` — is green with a pasted red proof.
+**Deliverable:** ~~the Shared-Drive-inherited group-access fix shipped in `76d1b98` becomes provable~~ — **closed authored-deferred (2026-09-06):** `gts-a37j` waived by operator; this environment will not get a Shared-Drive TeamData folder or verified-identity fixture. The full assertion set exists, SKIP-when-unconfigured, and stays SKIP permanently — not "unprovable pending provisioning" but "provably deferred by policy decision." The one AC that needed neither — `flush_access_cache` — is green with a pasted red proof.
 **Why paired:** both are `[TST]` retrofits over the same `AccessControl.js` resolution path; `gts-s1j5`'s Shared-Drive case is one input class of `gts-vkui`'s parity matrix, so splitting them duplicates the fixture. `bdls --check` reports `isolated-stage` — deliberate: nothing blocks this stage and the two beads commute.
-**Operator check:** *(revised twice on 2026-09-02 — see §GAS-side red-first)* sign in to the portal in a browser, then read `access.resolve.done` in Axiom for that op: `directoryCalls` must be 1 and `permissionsListCalls` must equal `resourceCount`. **Executable today** — a browser supplies the verified identity. `gts-a37j` blocks the *automated* proof, not this manual look.
+**Operator check:** *(N/A — waived 2026-09-06)* was: sign in to the portal in a browser, then read `access.resolve.done` in Axiom for that op — `directoryCalls` must be 1 and `permissionsListCalls` must equal `resourceCount`. Not run; the stage closed on the waiver instead.
 **Work-log:** per-stage.
 
 ### 2 — `all-teams-view`
 
-**Deliverable:** ~~an operator opening the team portal sees an All-teams aggregate view, and the team-access resolution behind it no longer re-resolves per team~~ — **corrected at handoff (2026-09-02):** the code for both halves shipped in `76d1b98` on 2026-08-30, before this stage opened, and is deployed and serving. What this stage actually delivered is *evidence and a gate*: proof that the ALL branch is live and fails closed, proof from live Axiom data that the per-request de-dupe holds, a static trace of the write path, and a rescoping of who is actually blocked from looking at it.
+**Deliverable:** ~~an operator opening the team portal sees an All-teams aggregate view, and the team-access resolution behind it no longer re-resolves per team~~ — **closed 2026-09-06:** the code for both halves shipped in `76d1b98` on 2026-08-30, and the stage's evidence-and-gate work (ALL branch live and failing closed, live-Axiom de-dupe proof, static write-path trace) plus the operator's AC-1 confirmation on the third gate attempt are both done. `gts-zxes` closed.
 **Why alone:** implementation half of a twin ticket. This is a perceptual-oracle slice (ADR-0013) — "the grouped view reads correctly" is recognised on sight, not pre-specified — so the AC freezes at this stage's review gate and stage 3 is authored against the frozen contract without reading this code.
-**Operator check:** *(revised 2026-09-02 — the original said "signed in as a member of three teams", which read as blocked by `gts-a37j`; it is not. `gts-a37j` blocks the test harness, not a human's own browser.)* Executable today, by a human, in about five minutes — the full script and the four failure signatures are in the stage-2 handoff block below.
+**Operator check:** *(confirmed 2026-09-06 — third attempt; first two attempts were blocked by the since-fixed `gts-avvl` P0)* every action appears exactly once in the All-teams view. **PASSED.**
 **Work-log:** per-stage.
 
 ### 3 — `all-teams-coverage`
 
 **Deliverable:** the All-teams view is covered at both levels — server-side (aggregate contents, resolver de-dupe) and browser-side (grouping, expand/collapse-all) — so the durable invariants survive the next resolver change.
 **Why paired:** one frozen AC, two surfaces of the same feature, one multi-team fixture. `gts-m8ll` joined 2026-09-02 — `gts-zxes` AC-4 has no black-box oracle, so the instrumentation and the test that reads it belong in one session; modelled as `gts-m8ll` blocks `gts-lkaa`. `bdls --check` still reports `unordered-batch` — deliberate: `gts-l632` commutes with the other two.
-**Operator check:** add a second membership row putting one user in the same team twice and re-run the de-dupe assertion — it must go red. This is a *data-side* violation, so no deploy is needed, but it still needs a verified identity: **blocked by `gts-a37j`** until one exists.
+**Operator check:** ~~add a second membership row putting one user in the same team twice and re-run the de-dupe assertion~~ — **N/A, permanently, per the stage-1 waiver (2026-09-06):** this data-side check needs a verified identity that will not be provisioned. `gts-lkaa`/`gts-l632`/`gts-m8ll` cover what's runnable without it; this specific manual check is dropped, not deferred.
 **Work-log:** per-stage.
 
 ### 4 — `actions-snapshot-memo`
@@ -218,9 +214,9 @@ the content). Same notes on the beads via `bd show`.
 
 | Stage | Closed | Outcome |
 |---|---|---|
-| 1 `access-resolution` | ✗ | Both beads advanced, 18 passed / 21 skipped. Blocked: `gts-a37j` — no verified identity for the *automated* harness. |
+| 1 `access-resolution` | ✓ (2026-09-06) | Both beads closed authored-deferred. `gts-a37j` waived by operator — identity-gated ACs (18 passed / 21 skipped, unchanged) stay permanently SKIP by policy, not blocked pending provisioning. |
 | 8 `suite-tiering` (half) | ✗ | `gts-aqpk` closed. Suite partitioned exactly: fast 626 / local 716 / live 421 (716+421 = 1137 = full collection). Fast tier 22 s, proven network-free with sockets blocked and with `local.settings.json` moved aside. `gts-xvgl` unblocked and carries the classification as a bd comment. Stage stays open for `gts-xvgl`. |
-| 2 `all-teams-view` | ✗ | No code needed changing — `gts-zxes` shipped complete in `76d1b98`. ALL branch proved live and failing closed; AC-3 evidenced from live Axiom. **Review gate ran 2026-09-02 and is INCONCLUSIVE** — it surfaced a P0 (`gts-avvl`) that destroyed the operator's freshly-tracked docs before any action could render, so AC-1's "every action appears exactly once" was never observable. **`gts-avvl` closed 2026-09-02, deployed v0.2.3.95 — the gate is re-runnable; see the handoff doc's re-run precondition block.** AC-1 still unobserved. |
+| 2 `all-teams-view` | ✓ (2026-09-06) | `gts-zxes` closed. AC-1 ("every action appears exactly once") confirmed by operator on the third gate attempt — the first two were blocked by the since-fixed `gts-avvl` P0. AC-2/AC-3 verified statically/live; AC-4's black-box oracle deferred to `gts-m8ll` (stage 3); AC-5 `regression=pending`. |
 
 ## Cross-plan notes
 
@@ -240,6 +236,7 @@ the content). Same notes on the beads via `bd show`.
 
 | Date | Change |
 |---|---|
+| 2026-09-06 | **Stage 1 `access-resolution` and Stage 2 `all-teams-view` both closed.** Stage 2: operator confirmed AC-1 on the third gate attempt — `gts-zxes` closed. Stage 1: `gts-a37j` waived by operator (Shared Drive + GIS tokens + HMAC key not worth provisioning for one fixture); `gts-vkui`/`gts-s1j5` closed authored-deferred, following `gts-29zs`'s precedent. Stage 3 (`gts-lkaa`/`gts-l632`/`gts-m8ll`) unblocked on both the frozen AC and the waiver — its operator check (identity-gated de-dupe) dropped permanently, not deferred. |
 | 2026-09-02 | **`gts-xgms` (Stage 9 `rule8-continuation`) closed — stage 9 and the whole stage 4-9 sequence complete.** Chose **de-converge** over annotate: the three records (ACT-212/217/218, not 12/17/18 — the bead title uses the pre-split numbering) were stripped of their frozen preview-link prefix and `(Open)` status and re-authored in plain typed form, so the establishing sync re-renders them and the corpus now carries ONE field-label spelling (`**Name:**`, rule 8) instead of two. Annotate was rejected because the staging deliverable states the fixtures should *assert* the rule-8 spelling, and because de-converging also cleared the stale foreign `docId` those three froze into both corpora. **The de-converge surfaced two silently-vacuous cases** that annotating would have preserved: ACT-217's case 11 ('repeated field name appends in document order') had only ONE `Due:` line in its input, because the old flush had already appended them; ACT-218's case 6 ('a field value's own hyperlink survives round-trip') had no link in its value at all. Both authored preconditions restored — and both passed live on the first run, so the appended-in-order and field-value-link behaviours are now genuinely asserted rather than assumed. Verified: `tests/test_apt_corpus_batch.py` 2/2 green against TEST v0.2.3.99 (277 s), `apt.py lint` clean. `regression=pending` (targeted lane only). **New tech debt filed:** `gts-96yv` — seeding a scenario input corpus from an old flush's output silently vacuates the case its annotation names, and nothing detects it; other corpora need the same record-by-record audit (5 fixture files still carry the hardcoded foreign docId that marks a flush-seeded record). |
 | 2026-09-02 | **`gts-9a4j` (Stage 9 `rule8-continuation`) closed.** Was already implemented and once-verified pre-session (v0.2.3.48, 2026-08-29); this close re-verified against the CURRENT TEST deploy (v0.2.3.99, many intervening deploys since) rather than trusting the stale result -- 4/4 green, no regression, the old environmental flake did not recur. doc-trigger-check found 3 real owed updates (CONTEXT.md's Continuation-rendering bullet was stale, asserting a fixed 5-space indent; missing Core Capabilities/Glossary entries for the two new Config keys; OPERATIONS.md had no Config-sheet key reference at all) -- all made. `gts-1h5g`/`gts-3koi` (the other two bugs from the same original investigation) were assumed still-open by the task brief but are already closed under other beads -- confirmed, not touched. **New tech debt filed:** `gts-2ysk` -- Config-sheet key writes (SR Indent/Field SR Indent and future keys) have no structural test-isolation guard, only per-test finally-block discipline; the 2026-08-29 pollution incident is exactly this class of bug and will recur the next time someone forgets the pattern. Suite-wide 2-6x latency drift observed across all 4 tests, not filed as debt -- read as cumulative TEST corpus growth over this long session, already covered by existing purge/eviction mechanisms (gts-4m7l) rather than a new finding. |
 | 2026-09-02 | **Stage 8 `suite-tiering` fully complete.** `gts-e34d` closed: root cause was stale test assertions, not a regression -- `document_export/schema.py`'s `SCHEMA_VERSION` was deliberately bumped 3.0->3.1 by `b6d712e` (ADR-0029), which added its own passing 3.1 test but missed two older assertions elsewhere in the same file. GAS-side `DOC_EXPORT_SCHEMA_VERSION` is a separate, deliberately-frozen scheme (ADR-0026 Decision 7) -- untouched. The zero-test placeholder stub (`test_webapp_unrecognized_action.py`) was restored to what its own duration-baseline history and `gts-c7fp`'s close reason showed it was meant to hold -- a direct `_http_post` test of the unrecognized-action fallthrough; the "writes nothing" half is deliberately not re-verified via a sheet-row-count diff (would need a new GAS read route, coupling to the shared mutable TEST sheet) and that gap is documented in the test's own docstring, not left implicit. `pnpm run test:local` 716/716 green, `regression=verified`. |

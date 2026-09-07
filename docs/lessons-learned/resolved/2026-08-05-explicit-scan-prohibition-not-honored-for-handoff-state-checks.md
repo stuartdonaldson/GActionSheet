@@ -62,3 +62,12 @@ about the instruction's intended scope and proceeding.
   read-only follow-up actions like `git status`) as user-preference guidance
   for this project until/unless promoted to the global lever.
 [Developed fully at resolve phase]
+
+## Resolution (2026-09-06)
+
+On review at resolve, the operator judged this was not a genuine ambiguity: "do not scan for
+further analysis" naturally covers checking repo/test state to inform a handoff, and `git status` +
+reading pytest cache files is squarely that — a plain execution slip against an existing
+instruction, not evidence of a missing rule. **No lever applied.** Single incident, already
+self-corrected in the moment, no CLAUDE.md/skill/bd-memory change made. Closed with disposition:
+no structural gap found on review.

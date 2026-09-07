@@ -75,10 +75,10 @@ The two coverage stages run the targeted sync/scan regression only. Flipping the
 | 3 | `sync-docdata-walk` | `gts-qkev` | ○ | [IMP] Context-free syncs walk DocData, not Actions-derived docIds |
 | 3 | `sync-docdata-walk` | `gts-xqce` | ○ | [IMP] Spreadsheet Sync All: UI notice when DocData integrity repairs occurred |
 | 4 | `sync-surface-truth` | `gts-gvs8` | ○ | [FIX] team_sync_document does not pass conform:true — web UI Sync silently skips conformance |
-| 4 | `sync-surface-truth` | `gts-w9kx` | ○ | [IMP] Disambiguate the two 'Action Sync > Sync' menu items |
-| 5 | `sync-style-conformance` | `gts-0wmm` | ○ | [IMP] Rendering conformance: ai_token / action_text character style on Document Sync |
+| 4 | `sync-surface-truth` | `gts-w9kx` | ✅ | [IMP] Disambiguate the two 'Action Sync > Sync' menu items |
+| 5 | `sync-style-conformance` | `gts-0wmm` | ✅ | [IMP] Rendering conformance: ai_token / action_text character style on Document Sync |
 | 6 | `sync-harness-truth` | `gts-athl` | ○ | [FIX] assert_sync_coverage's expected_min ignores the trashed-doc non-scanning branch |
-| 6 | `sync-harness-truth` | `gts-i9xc` | ○ | [FIX] test_sync_all_op_correlation flakes when the 30-min syncAll trigger fires mid-fence |
+| 6 | `sync-harness-truth` | `gts-i9xc` | ✅ | [FIX] test_sync_all_op_correlation flakes when the 30-min syncAll trigger fires mid-fence |
 | 7 | `sync-coverage` | `gts-lk8w` | ○ | [TST] syncAll DocData-walk + Actions-referential-integrity coverage |
 | 7 | `sync-coverage` | `gts-05rj` | ○ | [TST] Spreadsheet Sync All repair-notice coverage |
 | 7 | `sync-coverage` | `gts-ccve` | ○ | [TST] team_sync_document conform coverage — SR Indent drift synced via web UI must self-correct |
@@ -378,13 +378,19 @@ deliberately dropped, because…)*
 *not started*
 
 ### Stage 4 — sync-surface-truth
-*not started*
+*Partially closed out-of-band (found 2026-09-06 audit).* `gts-w9kx` [IMP] Disambiguate the two
+'Action Sync > Sync' menu items — CLOSED. `gts-gvs8` (the conform:true fix) — still ○, not started.
+Stage is not complete until `gts-gvs8` closes.
 
 ### Stage 5 — sync-style-conformance
-*not started*
+*Closed out-of-band (found 2026-09-06 audit).* `gts-0wmm` [IMP] Rendering conformance: ai_token /
+action_text character style on Document Sync — CLOSED. This stage's only bead, so the stage is done;
+its own coverage lands with stage 7 (`gts-vpeq`).
 
 ### Stage 6 — sync-harness-truth
-*not started*
+*Partially closed out-of-band (found 2026-09-06 audit).* `gts-i9xc` [FIX] test_sync_all_op_correlation
+flakes when the 30-min syncAll trigger fires mid-fence — CLOSED. `gts-athl` (expected_min trashed-doc
+fix) — still ○, not started. Stage is not complete until `gts-athl` closes.
 
 ### Stage 7 — sync-coverage
 *not started*

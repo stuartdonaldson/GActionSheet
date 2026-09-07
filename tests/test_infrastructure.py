@@ -62,8 +62,25 @@ class TestInitializeTriggers:
     """dd5 / TriggerManager: idempotency guarantee."""
 
     def test_initialize_triggers_is_idempotent(self, test_sheet_id, gas_log_dir):
-        """Calling initializeTriggers() twice must result in exactly 1 onEdit trigger
-        and exactly 1 time-based trigger — not 2 of each."""
+        """Calling initializeTriggers() twice must result in exactly 1 onEdit
+        trigger and exactly 2 time-based triggers (syncAll,
+        nightlyAdminScanAllTeams) -- not double that.
+
+        gts-22ni B1 (AC restatement, ADR-0011 disposition on this bead):
+        the asserted-against value used to be a HARDCODED LITERAL
+        (onEditCount: 1, timeBasedCount: 2) baked unconditionally into
+        src/TriggerManager.js's success-path log call -- not a count of
+        anything. The assertion could not have detected a real duplicate-
+        trigger regression: the log would report the same numbers whether
+        initializeTriggers() actually installed 1-and-2 or silently
+        double-installed. src/TriggerManager.js's initializeTriggers() now
+        does a genuine ScriptApp.getProjectTriggers() read-back after
+        installation and logs the real counts, so this assertion is a real
+        oracle again. The literal '1' this test used to assert for
+        timeBasedCount was independently stale on top of that: it predates
+        nightlyAdminScanAllTeams (added alongside the admin-scan feature),
+        which is a genuine third installed trigger, not a defect -- updated
+        to 2 to match."""
         if gas_log_dir is None:
             pytest.skip("gasLogDir not configured")
 
@@ -99,13 +116,15 @@ class TestInitializeTriggers:
             after=fence2,
         )
 
-        # The log entry on the second call must report exactly 1 onEdit + 1 time-based
+        # The log entry on the second call must report exactly 1 onEdit + 2
+        # time-based -- both now genuine ScriptApp.getProjectTriggers()
+        # read-back counts (gts-22ni B1), not hardcoded literals.
         assert entry2["data"]["onEditCount"] == 1, (
             f"Expected 1 onEdit trigger after idempotent init, got {entry2['data']['onEditCount']}"
         )
-        assert entry2["data"]["timeBasedCount"] == 1, (
-            f"Expected 1 time-based trigger after idempotent init, "
-            f"got {entry2['data']['timeBasedCount']}"
+        assert entry2["data"]["timeBasedCount"] == 2, (
+            f"Expected 2 time-based triggers (syncAll, nightlyAdminScanAllTeams) "
+            f"after idempotent init, got {entry2['data']['timeBasedCount']}"
         )
 
 

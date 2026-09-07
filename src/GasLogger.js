@@ -25,6 +25,13 @@
  *   GasLogger.log('sync.complete', { docId, changes: 3 });
  *   GasLogger.flush();  // call in finally block of every entry-point function
  *
+ * PII / document content: `data` ships to Axiom (an external sink) as-is -- nothing here
+ * inspects or redacts it. Never pass `e.message` or `String(e)` from a catch block on any
+ * code path that reads document content (Drive/Docs export, fetch, etc.) -- some GAS API
+ * exceptions embed the fetched payload in their message text (see gts-gwyg's exportError
+ * incident, docs/lessons-learned/resolved/2026-09-01-exception-message-logged-document-content-to-axiom.md).
+ * Log a fixed field like `{ fileId: fileId }` instead of the exception's own text.
+ *
  * Correlation: startOp()/endOp() stamp an `op` field (a uuid) onto every log()
  * entry made between the two calls, so a single top-level invocation's
  * sub-events (e.g. syncAll()'s per-doc sync.scanned/sync.complete) share one
@@ -251,6 +258,10 @@ var GasLogger = (function () {
     getParentOp: function () { return _parentOp; },
 
     log: function (tag, data) {
+      // `data` is shipped to Axiom verbatim -- no PII/content scrubbing happens here.
+      // Never pass e.message/String(e) from a catch block on a document-content-reading
+      // path; some GAS exceptions embed the fetched payload (see module docstring).
+      //
       // version on every entry (not just call sites that remember to add it) so
       // Axiom queries can tell test/prod apart by which BUILD_INFO.version is
       // actually running, without touching the other ~190 call sites.

@@ -50,6 +50,8 @@ import pytest
 
 from scn.session import ScenarioSession
 
+pytestmark = pytest.mark.doc_export_wip
+
 
 # ---------------------------------------------------------------------------
 # Seed-content helpers (Docs API batchUpdate passthrough; test-only)

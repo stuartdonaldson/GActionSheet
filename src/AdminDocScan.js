@@ -75,6 +75,34 @@ var ADMIN_DOC_SCAN_CANDIDATES_PROP = 'ADMIN_DOC_SCAN_CANDIDATES';
  *  killed — an unpersisted pass is wasted work, not just a slow one. */
 var ADMIN_DOC_SCAN_PASS_BUDGET_MS = 4 * 60 * 1000;
 
+/** Script Property key for the test-only per-pass budget override (gts-nhx8
+ *  / gts-xqls). Follows the existing _TEST_FORCE_* precedent in
+ *  src/TestFixtures.js (e.g. _TEST_FORCE_DRIVE_5XX_COUNT, read in
+ *  src/SyncManager.js) of a production code path honouring a Script
+ *  Property that only test fixtures ever set. Without a reachable seam, the
+ *  TestTeamScopeA fixture's small doc count always finishes a walk well
+ *  inside the real 4-minute budget, so tests/test_admin_doc_scan.py's
+ *  resume/idempotency/stale-resume/restart tests could never observe a
+ *  scan that is still incomplete after one admin_scan_pass call. */
+var ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP = '_TEST_ADMIN_SCAN_PASS_BUDGET_MS';
+
+/**
+ * Per-pass wall-clock budget to enforce for THIS pass. Reads the real
+ * ADMIN_DOC_SCAN_PASS_BUDGET_MS unless a test fixture (admin_scan_set_state,
+ * src/TestFixtures.js) has set ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP —
+ * production traffic never sets that property, so this is a no-op read for
+ * every real caller.
+ * @returns {number} budget in milliseconds.
+ */
+function _passBudgetMs() {
+  var override = PropertiesService.getScriptProperties().getProperty(ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP);
+  if (override !== null && override !== '') {
+    var overrideMs = parseInt(override, 10);
+    if (!isNaN(overrideMs)) return overrideMs;
+  }
+  return ADMIN_DOC_SCAN_PASS_BUDGET_MS;
+}
+
 /** Delay before the next one-shot resume fires. */
 var ADMIN_DOC_SCAN_RESUME_DELAY_MS = 60 * 1000;
 
@@ -380,8 +408,9 @@ function _advanceEnumeratePass(state, startTime) {
   var docDataRows = _readDocDataRows(ss);
   for (var d = 0; d < docDataRows.length; d++) trackedFileIds[docDataRows[d].fileId] = true;
 
+  var passBudgetMs = _passBudgetMs();
   while (state.folderStack.length) {
-    if (Date.now() - startTime > ADMIN_DOC_SCAN_PASS_BUDGET_MS) break;
+    if (Date.now() - startTime > passBudgetMs) break;
     var stackEntry = state.folderStack.pop();
     var folder;
     try {
@@ -428,9 +457,10 @@ function _advanceMatchPass(state, startTime) {
   var queue = _scanListRead(ADMIN_DOC_SCAN_QUEUE_PROP, state.queueChunks);
   var candidates = _scanListRead(ADMIN_DOC_SCAN_CANDIDATES_PROP, state.candidateChunks);
   var dirty = false;
+  var passBudgetMs = _passBudgetMs();
 
   while (state.cursor < queue.length) {
-    if (Date.now() - startTime > ADMIN_DOC_SCAN_PASS_BUDGET_MS) break;
+    if (Date.now() - startTime > passBudgetMs) break;
     var entry = queue[state.cursor];
     state.cursor++;
     state.scanned++;

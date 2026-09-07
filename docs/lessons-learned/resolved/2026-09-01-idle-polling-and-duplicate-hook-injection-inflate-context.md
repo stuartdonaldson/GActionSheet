@@ -86,6 +86,30 @@ are in `2026-09-01-live-deploy-iteration-loop-consumed-most-of-session.md`.
 
 ## Not addressed
 - Global `PreCompact` hook still runs bare `bd prime`, re-injecting ~97KB after every compaction.
-  Arguably intended (context recovery is the point of PreCompact), but unexamined — carry to resolve.
+  Arguably intended (context recovery is the point of PreCompact), but unexamined — carry forward.
 - Whether `bd prime`'s 70-memory dump should be replaced at session start by a summary plus
   on-demand `bd memories <keyword>`. Larger change, upstream in bd itself.
+
+## Resolve pass (2026-09-06) — Branch B fix was claimed but never actually written
+
+Formal resolve found the 2026-09-01 "Applied" entry for Branch B was **not present** in
+`~/.claude/settings.json`: the file was byte-identical to `settings.json.bak-2026-09-01` (the
+pre-fix backup), still running bare `bd prime` on `SessionStart` with no guard. This session's own
+start reproduced the exact defect — two near-duplicate ~102KB `bd prime` payloads injected (one
+as `hook_success`/stdout from the global bare-`bd prime` hook, one as `additionalContext` from this
+project's `bd prime --hook-json` hook).
+
+**Applied 2026-09-06:** the guard from the original (unwritten) 2026-09-01 entry was written to
+`~/.claude/settings.json`'s `SessionStart` hook:
+`d="${CLAUDE_PROJECT_DIR:-$PWD}"; for f in "$d/.claude/settings.json" "$d/.claude/settings.local.json"; do [ -f "$f" ] && jq -e '[.hooks.SessionStart[]?.hooks[]?.command] | any(test("bd prime"))' "$f" >/dev/null 2>&1 && exit 0; done; bd prime`
+Verified: skips (exit 0, no output) when `CLAUDE_PROJECT_DIR` is GActionSheet or DevStandard
+(each registers its own `bd prime` SessionStart hook); primes normally (full `bd prime` output)
+when `CLAUDE_PROJECT_DIR` is `/tmp` (no project hook). `PreCompact` left untouched, per "Not
+addressed" above — same as the original 2026-09-01 disposition.
+
+Branch A (idle-polling CLAUDE.md rule) verified still in place: `~/.claude/CLAUDE.md`
+§"Waiting on Long-Running Commands" and this project's CLAUDE.md §Testing Strategy both present.
+
+**Verify (step 9):** a future session in a project without its own SessionStart hook still primes
+correctly; a future session in GActionSheet/DevStandard no longer receives the duplicate ~52K-token
+payload this LL measured.

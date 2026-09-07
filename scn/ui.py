@@ -215,6 +215,79 @@ def _text_button(frame, label_re):
     return frame.get_by_role("button").filter(has_text=label_re)
 
 
+def text_button(frame, label: str):
+    """Public wrapper for ``_text_button()`` — the sanctioned call site for
+    test bodies that need a text-bearing CardService button Locator directly
+    (gts-1vho).
+
+    Compiles an exact, case-insensitive, whitespace-tolerant match on
+    ``label`` and delegates to ``_text_button``. Test code MUST route through
+    this (or another named UiDriver intent) instead of a raw
+    ``frame.get_by_role("button", name=...)`` — see the Locator convention
+    (GTaskSheet-3zl5) in this module's docstring for why ``name=`` silently
+    breaks the moment a button's ``.setAltText()`` diverges from its label.
+    """
+    return _text_button(frame, re.compile(rf"^\s*{re.escape(label)}\s*$", re.I))
+
+
+def any_visible(locator) -> bool:
+    """True if any element matched by ``locator`` is currently visible.
+
+    CardService's card-stack navigation (``UiDriver.show_tab``) pushes a new
+    card onto the DOM without removing the previous one (gts-1vho/gts-ybnd
+    intent review) — so a Locator captured against a card's ``.frame`` can
+    keep matching elements that belong to a card no longer on top of the
+    stack, even once nothing renders. ``locator.count() == 0`` and
+    ``locator.wait_for(state="detached")`` both check DOM PRESENCE, which is
+    the wrong question once a stale card is in the picture — several such
+    assertions in tests/test_sidebar.py were satisfied VACUOUSLY by a
+    zero-match locator before gts-1vho, and remain wrong-shaped even once the
+    locator itself is fixed to actually match. Visibility is the property
+    that reflects what is actually on screen; use this (or
+    ``wait_for_hidden``/``wait_for_visible`` below) instead of a bare
+    ``count()`` comparison for a "not currently shown"/"currently shown"
+    assertion against a CardService surface.
+    """
+    return any(el.is_visible() for el in locator.all())
+
+
+def wait_for_hidden(locator, *, timeout: int = 10000) -> None:
+    """Poll until no element matched by ``locator`` is visible.
+
+    Playwright's own ``Locator.wait_for()`` requires the locator to resolve
+    to exactly one element (strict mode), which a card-stack Locator cannot
+    guarantee (see ``any_visible``) — so this polls ``any_visible()`` instead
+    of delegating to a single-element wait. Raises ``TimeoutError`` if a
+    visible match still exists when ``timeout`` (ms) elapses.
+    """
+    deadline = time.monotonic() + timeout / 1000
+    while True:
+        if not any_visible(locator):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"Locator still has a visible match after {timeout}ms"
+            )
+        time.sleep(0.1)
+
+
+def wait_for_visible(locator, *, timeout: int = 10000) -> None:
+    """Poll until at least one element matched by ``locator`` is visible.
+
+    Companion to ``wait_for_hidden`` — see there for why this polls rather
+    than delegating to ``Locator.wait_for(state="visible")`` directly.
+    """
+    deadline = time.monotonic() + timeout / 1000
+    while True:
+        if any_visible(locator):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"Locator has no visible match after {timeout}ms"
+            )
+        time.sleep(0.1)
+
+
 def describe_visible_buttons(frames) -> str:
     """Per-frame list of visible button accessible names, for failure diagnostics.
 

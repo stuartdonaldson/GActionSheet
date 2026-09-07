@@ -76,8 +76,13 @@ def browser_page(settings):
             viewport={"width": 1280, "height": 900},
         )
         page = ctx.new_page()
+        # gts-funky-auth: same drive->recorder->drive warmup as test_ui_smoke.py's
+        # browser_page fixture -- diagnostic probe for unexpectedly frequent sign-outs.
+        page.goto("https://drive.google.com", wait_until="domcontentloaded")
+        page.goto("https://recorder.google.com", wait_until="domcontentloaded")
         emit_standalone_event(settings, run_id=run_id, name="browser_launch", dur_s=time.monotonic() - t0)
         yield page
+        page.goto("https://drive.google.com", wait_until="domcontentloaded")
         t1 = time.monotonic()
         ctx.close()
         browser.close()

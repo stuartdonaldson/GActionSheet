@@ -128,7 +128,7 @@ Per-journey invariants (T18) are asserted at `INTEGRITY` via `scn.verify_consist
 
 ## 7. Entry-point coverage matrix
 
-Realizes `T17`; the registry itself realizes `H12`. The authoritative, machine-readable list of all **48** state-modifying entry points (menu items, time-based triggers, sidebar/add-on card actions, HTTP routes, plus test-support routes) lives in `scn/contract.ENTRY_POINT_REGISTRY` and is **not duplicated here** (`I6` — a second hand-maintained copy would drift).
+Realizes `T17`; the registry itself realizes `H12`. The authoritative, machine-readable list of all **52** state-modifying entry points (menu items, time-based triggers, sidebar/add-on card actions, HTTP routes, plus test-support routes) lives in `scn/contract.ENTRY_POINT_REGISTRY` and is **not duplicated here** (`I6` — a second hand-maintained copy would drift).
 
 > **This section is a *view* of that registry, not a second copy of it** (`H12`, `I6`). It is
 > hand-maintained and has already drifted once — it read "32 entry points / 22 deferred" against an
@@ -147,9 +147,12 @@ Realizes `T17`; the registry itself realizes `H12`. The authoritative, machine-r
 > otherwise the harness fails. Its first run registered **11** previously unenumerated
 > state-modifying handlers (37 → 48), which is why the counts above moved. The `doPost` route
 > class is deliberately out of that extractor's scope and is still hand-authored into the
-> registry; see the script's docstring for why.
+> registry; see the script's docstring for why. A second, smaller hand-authored addition
+> (`gts-4p1h`, 2026-09-06) registered the four `admin_scan_*` doPost routes and the
+> `resumeAdminDocScan` trigger handler — all four state-modifying and previously absent from the
+> registry entirely, not merely deferred (48 → 52, deferred 24 → 28).
 
-Summary by call-site class (counts refreshed 2026-09-05 from `scn/contract.py`; class assignments as of 2026-06-18 via `scripts/check_coverage.py -v`):
+Summary by call-site class (counts refreshed 2026-09-06 from `scn/contract.py`; class assignments as of 2026-06-18 via `scripts/check_coverage.py -v`, admin doc-scan row added 2026-09-06):
 
 | Call-site class | Examples | Covered | Deferred (warn-only, tracked) |
 |---|---|---|---|
@@ -160,9 +163,10 @@ Summary by call-site class (counts refreshed 2026-09-05 from `scn/contract.py`; 
 | Sheets menu items | `menuSync`, `menuEnsureSheetStructure`, `menuInitializeTriggers`, `menuBootstrap`, `menuRunArchive` | partial | several Setup-submenu items, tracked under EPIC `gts-rz4k.4` |
 | Test-menu items (`gts-u6ew.11`) | `menuCleanupTestDocs`, `menuBeginTestSession`, `menuEndTestSession`, `menuSetupFixture`, `menuSyncDocument`, `menuSetupAndSync`, `menuInsertTrackerTable` | partial | all seven — TestControl-driven manual twins of routes already covered; `menuCleanupTestDocs` has a real test but an untagged assertion |
 | HTTP routes (production) | `patch_action_status`, `edit_action_row`, `upsert_action_rows`, `sync_action_rows`, `mark_doc_not_found`, `delete_action_row`, `forward_action_rows`, `importList`, `menuSyncActiveDoc`, `menuInsertTrackerActiveDoc` | yes | — |
+| Admin doc-scan routes (`gts-4p1h`) | `admin_scan_start`, `admin_scan_status`, `admin_scan_resume` (routes), `resumeAdminDocScan` (trigger handler) | no | all four — real call-site coverage in `tests/test_admin_doc_scan.py`'s `_admin()` helper (13 tests), but every assertion is a raw dict/XLSX read rather than a tagged `scn.verify(..., entry_point=...)` call; same untagged-assertion shape as `team_sync_document`/`menuCleanupTestDocs` above |
 | Test-support routes | `run_fixture`, `set_test_token`, `bootstrap`, `begin_journey_session`, `end_journey_session`, `setup_team_scope_fixture`, `importSelectedForTest` | n/a (harness-only) | — |
 
-24 of the 48 entries are expected to carry a real tagged scenario call-site; the remaining **24** are explicitly enumerated as **deferred** (not silently uncovered) in `scn/contract.ENTRY_POINT_DEFERRED`, each with a tracking bead, so `scripts/check_coverage.py`'s `ep.*` gap-diff is green by design rather than by omission. Converting deferred entries to real call-sites is tracked under EPIC `gts-rz4k` (children `.1` triggers, `.2` routes, `.3` cards, `.4` menu, `.5` test-support).
+24 of the 52 entries are expected to carry a real tagged scenario call-site; the remaining **28** are explicitly enumerated as **deferred** (not silently uncovered) in `scn/contract.ENTRY_POINT_DEFERRED`, each with a tracking bead, so `scripts/check_coverage.py`'s `ep.*` gap-diff is green by design rather than by omission. Converting deferred entries to real call-sites is tracked under EPIC `gts-rz4k` (children `.1` triggers, `.2` routes, `.3` cards, `.4` menu, `.5` test-support).
 
 ## 8. AC-validation fidelity log
 
@@ -180,7 +184,9 @@ records only where this project keeps dispositions, how they are audited, and wh
 
 - **Where a disposition is recorded:** on the `[TST]` bead — the `disp:<n>` label (the enumerated
   half, matchable) plus a `## Disposition` section in the description carrying `Target:`, `Basis:`,
-  and on escalation `Reason:` (the free-text half, read not matched).
+  `Absorbs:` (which existing adjacent artifact, if any, this makes redundant — the same inventory
+  check run in reverse, `ADR-0011` §Decision 3, amended 2026-09-05), and on escalation `Reason:`
+  (the free-text half, read not matched).
 - **Audit command:** `python scripts/audit_disposition.py` (gts-u6ew.9) mechanizes the two ad hoc
   `bd`/`jq` commands from `bd/SKILL.md` §Disposition into one script — same two checks (no
   `disp:` label; more than one `disp:` label or no `## Disposition` section), same closed-value-set

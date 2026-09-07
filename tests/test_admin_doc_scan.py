@@ -209,6 +209,47 @@ def fresh_scan_state(driver):
     return driver
 
 
+@pytest.fixture()
+def capped_scan_state(fresh_scan_state, request):
+    """gts-nhx8 / gts-xqls: fresh_scan_state plus a tiny per-pass wall-clock
+    budget override (ADMIN_DOC_SCAN_TEST_BUDGET_OVERRIDE_PROP, honoured by
+    src/AdminDocScan.js's _passBudgetMs() in place of the real 4-minute
+    ADMIN_DOC_SCAN_PASS_BUDGET_MS), so a single admin_scan_pass call cannot
+    finish TestTeamScopeA's whole walk in one shot.
+
+    Without this override, walking the scan_docs fixture's ~7-doc folder
+    always completes well inside the real 4-minute budget, so a single
+    admin_scan_pass call always reaches phase:'done' -- the premise these
+    tests need (an in-progress scan to resume/idempotency-check/restart
+    against) can never occur. 1ms guarantees the very first folder/file
+    processed inside a pass already exceeds the budget on the next loop
+    check, forcing exactly one enumerate/match step per pass regardless of
+    Drive API round-trip latency -- deterministic, not incidental to fixture
+    size (gts-xqls AC2).
+
+    2000ms (empirically chosen 2026-09-06, live TEST): 1ms livelocks --
+    _advanceEnumeratePass/_advanceMatchPass's own per-pass setup (opening
+    the spreadsheet, reading DocData rows / sharded queue+candidate lists)
+    already exceeds 1ms before the walk loop's first budget check, so every
+    pass breaks with zero folders/docs processed and the scan never
+    converges. 2000ms clears that per-call setup overhead (observed
+    non-negotiable per-pass cost, mostly the DocumentApp.openById() calls in
+    match phase) so each pass makes some genuine progress, while still
+    breaking well before TestTeamScopeA's whole walk (a handful of folders
+    and ~7 docs) would finish in a single call.
+
+    Restored (deleted) via finalizer regardless of test outcome, so later
+    tests/modules see the real production budget rather than an override
+    leaking across the shared Script Properties."""
+    fresh_scan_state._post_fixture("admin_scan_set_state", {"passBudgetMs": 2000})
+
+    def _restore():
+        fresh_scan_state._post_fixture("admin_scan_set_state", {"passBudgetMs": None})
+
+    request.addfinalizer(_restore)
+    return fresh_scan_state
+
+
 # ---------------------------------------------------------------------------
 # AC 1 + AC 2: durable-state assertion, start returns fast, one bounded pass
 # ---------------------------------------------------------------------------
@@ -242,20 +283,26 @@ def test_scan_start_persists_progress_read_via_status(settings, admin_email, sca
 # AC 2: resume-across-passes, cursor advances, union of candidates correct
 # ---------------------------------------------------------------------------
 
-def test_scan_resumes_across_passes_to_completion(settings, admin_email, scan_docs, fresh_scan_state):
+def test_scan_resumes_across_passes_to_completion(settings, admin_email, scan_docs, capped_scan_state):
     """[AC 2] A scan forced to end incomplete (by driving exactly one pass
     then reading state) resumes on subsequent passes and finishes; the
     union of candidates across all passes equals the expected untracked set,
-    and scanned strictly advances between pass 1 and completion."""
+    and scanned strictly advances between pass 1 and completion.
+
+    gts-nhx8/gts-xqls: uses capped_scan_state (tiny per-pass budget
+    override) rather than fresh_scan_state -- otherwise TestTeamScopeA's
+    whole walk finishes inside the real 4-minute budget in pass 1, and
+    scanned_after_pass1 would already equal the final scanned count."""
     start_resp = _admin(settings, "admin_scan_start", email=admin_email, teamId="TestTeamScopeA")
     assert start_resp.get("ok") is True, start_resp
 
-    pass1_resp = fresh_scan_state._post_fixture("admin_scan_pass")
+    pass1_resp = capped_scan_state._post_fixture("admin_scan_pass")
     pass1_state = pass1_resp["data"]["state"]
     assert pass1_state is not None, pass1_resp
+    assert pass1_state.get("phase") in ("enumerate", "match"), pass1_state
     scanned_after_pass1 = pass1_state.get("scanned")
 
-    final_state = _drive_scan_to_completion(fresh_scan_state, "TestTeamScopeA")
+    final_state = _drive_scan_to_completion(capped_scan_state, "TestTeamScopeA")
     assert final_state.get("phase") == "done", final_state
     assert final_state.get("status") == "done", final_state
     assert final_state.get("scanned") > scanned_after_pass1, (final_state, scanned_after_pass1)
@@ -265,31 +312,41 @@ def test_scan_resumes_across_passes_to_completion(settings, admin_email, scan_do
     assert status_resp.get("complete") is True, status_resp
     candidate_ids = {c["docId"] for c in status_resp.get("candidates", [])}
 
-    assert candidate_ids == _expected_candidate_ids(scan_docs), (candidate_ids, scan_docs)
-    assert status_resp.get("matched") == len(_expected_candidate_ids(scan_docs)), status_resp
+    # gts-blg8: superset, not equality -- see identical note in
+    # test_scan_start_against_in_progress_scan. TestTeamScopeA is a shared
+    # live folder carrying leaked, untrashed docs from unrelated test runs
+    # that a genuine full scan legitimately (and correctly) also finds.
+    assert _expected_candidate_ids(scan_docs) <= candidate_ids, (candidate_ids, scan_docs)
+    assert status_resp.get("matched") >= len(_expected_candidate_ids(scan_docs)), status_resp
 
 
 # ---------------------------------------------------------------------------
 # AC 3: idempotency of admin_scan_resume
 # ---------------------------------------------------------------------------
 
-def test_scan_resume_called_twice_is_idempotent(settings, admin_email, scan_docs, fresh_scan_state):
+def test_scan_resume_called_twice_is_idempotent(settings, admin_email, scan_docs, capped_scan_state):
     """[AC 3] Calling admin_scan_resume twice in a row against the same
     incomplete scan does not double-count scanned, duplicate candidates, or
-    create two pending triggers."""
+    create two pending triggers.
+
+    gts-nhx8/gts-xqls: uses capped_scan_state -- without a genuinely
+    incomplete scan, admin_scan_resume always returns
+    ok:false/no_scan_in_progress (the scan already finished in pass 1) and
+    this test cannot exercise idempotency at all."""
     start_resp = _admin(settings, "admin_scan_start", email=admin_email, teamId="TestTeamScopeA")
     assert start_resp.get("ok") is True, start_resp
 
-    pass_resp = fresh_scan_state._post_fixture("admin_scan_pass")
+    pass_resp = capped_scan_state._post_fixture("admin_scan_pass")
     state_after_pass = pass_resp["data"]["state"]
     assert state_after_pass is not None, pass_resp
+    assert state_after_pass.get("phase") in ("enumerate", "match"), state_after_pass
 
     resume1 = _admin(settings, "admin_scan_resume", email=admin_email, teamId="TestTeamScopeA")
     assert resume1.get("ok") is True, resume1
     resume2 = _admin(settings, "admin_scan_resume", email=admin_email, teamId="TestTeamScopeA")
     assert resume2.get("ok") is True, resume2
 
-    check_resp = fresh_scan_state._post_fixture("admin_scan_set_state")
+    check_resp = capped_scan_state._post_fixture("admin_scan_set_state")
     assert check_resp["data"]["triggers"] == 1, check_resp
 
     status_resp = _admin(settings, "admin_scan_status", email=admin_email, teamId="TestTeamScopeA")
@@ -303,19 +360,24 @@ def test_scan_resume_called_twice_is_idempotent(settings, admin_email, scan_docs
 # AC 4: stale-running recovery
 # ---------------------------------------------------------------------------
 
-def test_stale_running_scan_is_resumable(settings, admin_email, scan_docs, fresh_scan_state):
+def test_stale_running_scan_is_resumable(settings, admin_email, scan_docs, capped_scan_state):
     """[AC 4] A state stamped status:'running' with an updatedAt older than
     7 minutes is treated as stale (a crashed pass) and admin_scan_resume
-    succeeds against it rather than treating it as genuinely active."""
+    succeeds against it rather than treating it as genuinely active.
+
+    gts-nhx8/gts-xqls: uses capped_scan_state -- a scan already 'done' has
+    no live staleness to manufacture (admin_scan_resume would already
+    refuse with no_scan_in_progress before the staleness check is reached)."""
     start_resp = _admin(settings, "admin_scan_start", email=admin_email, teamId="TestTeamScopeA")
     assert start_resp.get("ok") is True, start_resp
 
-    pass_resp = fresh_scan_state._post_fixture("admin_scan_pass")
+    pass_resp = capped_scan_state._post_fixture("admin_scan_pass")
     state = pass_resp["data"]["state"]
     assert state is not None, pass_resp
+    assert state.get("phase") in ("enumerate", "match"), state
 
     stale_updated_at = "2020-01-01T00:00:00.000Z"
-    patch_resp = fresh_scan_state._post_fixture("admin_scan_set_state", {
+    patch_resp = capped_scan_state._post_fixture("admin_scan_set_state", {
         "patch": {"status": "running", "updatedAt": stale_updated_at},
     })
     assert patch_resp["data"]["state"]["updatedAt"] == stale_updated_at, patch_resp
@@ -367,7 +429,7 @@ def test_scan_route_denies_unverified_assertion(settings, action):
 # AC 7: restart semantics
 # ---------------------------------------------------------------------------
 
-def test_scan_start_against_in_progress_scan(settings, admin_email, scan_docs, fresh_scan_state):
+def test_scan_start_against_in_progress_scan(settings, admin_email, scan_docs, capped_scan_state):
     """[AC 7] admin_scan_start called again while a scan for the same team
     is already in progress (status:'waiting', incomplete) still returns
     ok:true/status:'waiting' and resets progress -- restarting the walk from
@@ -375,11 +437,15 @@ def test_scan_start_against_in_progress_scan(settings, admin_email, scan_docs, f
     contract's 'clears prior state, seeds folderStack' description for this
     route. Asserted explicitly: scanned resets to 0 and a fresh pass finds
     the same expected candidate set again (state was not left corrupted by
-    the restart)."""
+    the restart).
+
+    gts-nhx8/gts-xqls: uses capped_scan_state -- without a genuinely
+    incomplete scan, phase is already 'done' after one pass and this test's
+    'restart an in-progress scan' premise cannot be observed."""
     first_start = _admin(settings, "admin_scan_start", email=admin_email, teamId="TestTeamScopeA")
     assert first_start.get("ok") is True, first_start
 
-    pass_resp = fresh_scan_state._post_fixture("admin_scan_pass")
+    pass_resp = capped_scan_state._post_fixture("admin_scan_pass")
     state_after_pass = pass_resp["data"]["state"]
     assert state_after_pass is not None, pass_resp
     assert state_after_pass.get("phase") in ("enumerate", "match"), state_after_pass
@@ -389,12 +455,18 @@ def test_scan_start_against_in_progress_scan(settings, admin_email, scan_docs, f
     assert second_start.get("status") == "waiting", second_start
     assert second_start.get("scanned") == 0, second_start
 
-    final_state = _drive_scan_to_completion(fresh_scan_state, "TestTeamScopeA")
+    final_state = _drive_scan_to_completion(capped_scan_state, "TestTeamScopeA")
     status_resp = _admin(settings, "admin_scan_status", email=admin_email, teamId="TestTeamScopeA")
     assert status_resp.get("ok") is True, status_resp
     assert status_resp.get("complete") is True, status_resp
     candidate_ids = {c["docId"] for c in status_resp.get("candidates", [])}
-    assert candidate_ids == _expected_candidate_ids(scan_docs), (candidate_ids, scan_docs, final_state)
+    # gts-blg8: superset, not equality -- TestTeamScopeA is a shared live
+    # folder that has accumulated leaked, untrashed journey docs from other
+    # test modules/sessions (unrelated to this test's scan_docs fixture);
+    # a genuine full scan legitimately finds them too. The AC this test
+    # protects (every untracked action-bearing doc is found) only requires
+    # scan_docs's own set to be a subset of what was found.
+    assert _expected_candidate_ids(scan_docs) <= candidate_ids, (candidate_ids, scan_docs, final_state)
 
 
 # ---------------------------------------------------------------------------

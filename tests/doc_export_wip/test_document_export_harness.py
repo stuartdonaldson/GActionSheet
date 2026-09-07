@@ -16,9 +16,12 @@ are the durable state; T17). It deliberately does not re-derive the
 per-pass unit coverage above.
 
 Not part of pytest's full-suite live-backend sweep in spirit -- it makes no
-network call and needs no fixture doc -- but it lives under tests/ per the
-project's `pytest -x` convention (targeted subset gate; Backstop rules,
-project CLAUDE.md).
+network call and needs no fixture doc -- but it lives under
+tests/doc_export_wip/ (gts-funky-scope-cut: physically isolated, not just
+marker-excluded, from test:fast/test:local/test:live/test:regression while
+the document-export feature is out of scope; see docs/OPERATIONS.md "Test
+tiers"). Still directly runnable, e.g. `pytest
+tests/doc_export_wip/test_document_export_harness.py`.
 """
 import json
 import pathlib
@@ -33,9 +36,9 @@ import pytest
 # fully in the no_live_session tier, and `pnpm run test:local` runs it.
 # `pnpm run test:fast` (-m "no_live_session and not slow") skips it to hold
 # its sub-30s budget. See docs/OPERATIONS.md "Test tiers".
-pytestmark = [pytest.mark.no_live_session, pytest.mark.slow]
+pytestmark = [pytest.mark.no_live_session, pytest.mark.slow, pytest.mark.doc_export_wip]
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 FIXTURES_DIR = REPO_ROOT / "document_export" / "fixtures"
 GOLDEN = FIXTURES_DIR / "golden.docx"
 GOLDEN_NO_IMAGES = FIXTURES_DIR / "golden-no-images.docx"

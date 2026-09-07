@@ -58,3 +58,12 @@ Same failure class, different structural gap, as
 `resolved/2026-05-27-stub-entry-point-wired-to-trigger-without-end-to-end-test.md`. That LL's root
 cause was "no rule requires entry-point coverage"; the rule now exists. This LL's root cause is
 that the gates carrying it do not fire at the boundary where a bead is actually closed.
+
+## Resolution (2026-09-06)
+
+Structural fix is a shared DevStandard artifact (`implementation-gate` skill), not
+project-local — filed **DevStandard-alse** ("implementation-gate: add prior-art step,
+sibling-route diff, and re-entry trigger"), which also covers the test-bypass-as-coverage-debt
+gap (Branch B) and the companion live-deploy-iteration LL's three branches. No project-local
+CLAUDE.md change made per operator direction (avoid duplicating a fix that belongs upstream).
+Moved to resolved/ pending DevStandard-alse's evaluation.

@@ -66,7 +66,10 @@ fieldWord       := [A-Z] [A-Za-z0-9_-]*
 SR              := soft return — Shift+Enter, staying inside the same paragraph element;
                     U+000B in tracked document text (`_toSoftReturnText`). Not a paragraph
                     break: a real `\n`/`\r` ends the paragraph and the action with it. The
-                    "header line" is everything before the first `SR`.
+                    "header line" is everything before the first `SR`. **Amended
+                    2026-09-05 — rule 17:** a real paragraph break is read as `SR` instead
+                    of a terminator when the paragraph being closed ends in `\` followed by
+                    zero or more `[ \t]`; see rule 17.
 ```
 
 Whitespace between the token, the assignee and the action body is the only separator on the header
@@ -451,6 +454,49 @@ live create-flow) remain that bead's own scope.
 
 Delivered by **gts-colw** (`[INF]`, format spec + encode/decode functions + canonical doc location
 + the consolidated test file).
+
+### 17. A trailing `\` before a real paragraph break is read as `SR`, only inside an open action
+
+**Amended 2026-09-05.** Markdown has no `SR` terminal — its own line-continuation convention is a
+literal trailing `\` before the newline. Content generated as Markdown and pasted into a Doc turns
+that `\` into a literal character followed by a genuine paragraph break, not a soft return, so
+rule 1's grammar (a real paragraph break always ends the action) truncates or misreads
+Markdown-sourced actions at the first continuation line.
+
+**Rule:** while an action is already open (a `token` has matched and its `actionParagraph` is
+still being read — this rule never opens an action on its own), if the paragraph currently being
+closed ends with `\` followed by zero or more `[ \t]` and nothing else, the following body
+paragraph or list item is read as this paragraph's `SR`-joined continuation instead of ending the
+action — the `\` and any trailing whitespace are discarded, not stored. This is transitive: if the
+newly-joined paragraph's own text ends the same way, the join continues into the paragraph after
+that.
+
+**Guard (mirrors gts-jxrw at the paragraph-crossing level).** The join does not occur if the next
+paragraph's own text independently matches `token` at its start — that paragraph begins a new,
+unrelated action and is left to be read as its own `actionParagraph` on the next pass, never
+absorbed. When the guard fires, the current paragraph's own text — literal trailing `\` and all —
+is left exactly as written: no join means no rewrite, the same "author-typed content is never
+silently discarded" principle rule 17's own join-side stripping already follows in the other
+direction (gts-dr8j).
+
+**Scope, stated rather than silently discovered:**
+- Table-cell containers are out of scope of this rule — a `\`-terminated paragraph inside a table
+  cell is read literally, unchanged. Markdown-generated content pasted into a table cell is not
+  the case this rule was written for.
+- Inline formatting (rules 10–15) sampled from a continuation paragraph absorbed by this rule is
+  not guaranteed to survive: the run-extraction read is offset-tracked against the *first*
+  paragraph in the join and degrades to unformatted wherever it cannot resolve an offset into that
+  paragraph, which is always true for content contributed by an absorbed paragraph. Machine-
+  generated Markdown pasted this way is not expected to place a bold/italic/link run exactly at
+  the join boundary; a human-typed run there is a known, accepted gap, not a defect.
+- Nothing about **flush** changes. `actionText`/`custom_fields` values built across a rule-17 join
+  are stored exactly as any other multi-line value (rule 5a's `\n`-joined block text) — the same
+  shape a same-paragraph `SR` continuation already produces. The next ordinary flush of the row
+  renders it into one real paragraph with a genuine soft return (the existing gts-dr8j mechanism),
+  which is what makes the document's paragraph structure self-heal on next touch; this rule does
+  not perform a live document edit itself.
+
+Delivered by **gts-us48** (`[IMP]`, `src/SyncManager.js`) and its twin **gts-iofi** (`[TST]`).
 
 ## Consequences
 

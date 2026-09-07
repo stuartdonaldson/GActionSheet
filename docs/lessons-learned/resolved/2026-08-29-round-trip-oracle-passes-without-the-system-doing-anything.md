@@ -132,3 +132,15 @@ inbound references or preserving it in history, so citations into it become unre
   defect surfaced by this incident; tracked as a bead, not a lever.
 
 [Developed fully at resolve phase]
+
+## Resolution (2026-09-06)
+
+Branches B (independently-authored expected values / non-vacuous corpus lint), C (canonical doc
+now exercised), D (`check_deployed_build` guard, `tests/helpers/version.py`, wired into
+`tests/conftest.py`), and E (staged-plan retention — `gts-flu4`, closed) were all fixed via the
+now-complete `knowledge-base/staging/apt-oracle.md` plan (8/8 stages; all six spun-out beads
+`gts-c9dd`/`gts-flu4`/`gts-c7fp`/`gts-pl2k`/`gts-1ej4`/`gts-3koi` closed) — verified at this resolve
+pass.
+
+Branch A (generalize the vacuous-oracle Backstop rule from two named `scn/` functions to the class
+of oracle) is a DevStandard-level change, not yet applied — filed **DevStandard-uht5**.

@@ -176,6 +176,20 @@ ENTRY_POINT_REGISTRY: dict[str, str] = {
     "onDocumentExportAndPdfMenu": "[menu] onDocumentExportAndPdfMenu (Procedure-Exporter.js, appsscript.json "
         "addOns.common.universalActions) — same as onDocumentExportMenu with exportPdf=true, additionally "
         "writes a PDF export file to Drive",
+    # ── Admin doc-scan routes (AdminDocScan.js) — gts-4p1h ────────────────────────────
+    # Previously absent from this registry entirely (surfaced by the 2026-09-06 intent review
+    # of gts-xqls); all four have real call-site coverage in tests/test_admin_doc_scan.py's
+    # _admin() helper but none goes through scn.verify(..., entry_point=...) yet — see
+    # ENTRY_POINT_DEFERRED below.
+    "admin_scan_start": "[route] admin_scan_start — clears prior scan state and seeds the folder "
+        "stack for one team; admin-gated (AdminDocScan.js)",
+    "admin_scan_status": "[route] admin_scan_status — read-only progress for UI polling; still "
+        "admin-gated (AdminDocScan.js)",
+    "admin_scan_resume": "[route] admin_scan_resume — reschedules a stalled/incomplete scan "
+        "(AdminDocScan.js)",
+    "resumeAdminDocScan": "[trigger] resumeAdminDocScan() — one-shot/self-rescheduling trigger "
+        "handler that runs one scan pass (AdminDocScan.js); global GAS-callable, "
+        "ADMIN_DOC_SCAN_TRIGGER_HANDLER",
     # ── Test-support entry points (harness only; flagged [test-support]) ─────────────
     "importSelectedForTest": "[test-support route] import_selected_for_test testToken route — interactive "
         "test entry point (GTaskSheet-8qe5/EPIC GTaskSheet-pw5x) standing in for the Import tab "
@@ -334,8 +348,8 @@ ENTRY_POINT_DEFERRED: dict[str, str] = {
         "runs in Sheets context, so Docs menu items are unreachable) — GTaskSheet-lmsd.",
     "nightlyAdminScanAllTeams": "nightly time-based admin sweep over every TeamData team; a scenario "
         "call-site would run a full multi-team scan against the shared TEST spreadsheet. Covered "
-        "indirectly by the per-team admin_scan_* routes, not at this trigger's own call-site — "
-        "gts-u6ew.11.",
+        "indirectly by the per-team admin_scan_* routes (registered below, gts-4p1h), not at this "
+        "trigger's own call-site — gts-u6ew.11.",
     "_runNearImmediateSyncAll": "one-shot self-deleting trigger created by onActionSheetEdit; it "
         "deletes itself and calls syncAll(), both already registered. Time-based trigger firing is "
         "not drivable from a scenario — gts-u6ew.11.",
@@ -357,6 +371,23 @@ ENTRY_POINT_DEFERRED: dict[str, str] = {
         "both already covered at their own call-sites — gts-u6ew.11.",
     "menuInsertTrackerTable": "PERMANENT EXEMPTION: manual TestControl!A1-driven twin of "
         "insertTrackerTable(docId), covered at the onInsertTrackerTable card call-site — gts-u6ew.11.",
+    # gts-4p1h — admin doc-scan routes, newly registered above. Each has a real call-site in
+    # tests/test_admin_doc_scan.py's _admin() helper (13 tests, AC1-AC7 in that file's docstring),
+    # but none goes through scn.verify(..., entry_point=...) — same shape as the
+    # team_sync_document/menuCleanupTestDocs deferrals above; tagging those call-sites is the work
+    # that clears these rows.
+    "admin_scan_start": "tests/test_admin_doc_scan.py's _admin() helper POSTs this at the start of "
+        "every AC in that file, asserting the JSON response and downstream durable state via raw "
+        "dict/XLSX reads rather than a tagged scn.verify() call — gts-4p1h.",
+    "admin_scan_status": "tests/test_admin_doc_scan.py polls this to observe scan state (phase, "
+        "candidates, teamsQueue) after admin_scan_start/admin_scan_resume — same untagged-assertion "
+        "shape as admin_scan_start — gts-4p1h.",
+    "admin_scan_resume": "tests/test_admin_doc_scan.py's AC3 (idempotency) and AC7 exercise this "
+        "directly against real scan state — same untagged-assertion shape as admin_scan_start — "
+        "gts-4p1h.",
+    "resumeAdminDocScan": "tests/test_admin_doc_scan.py's AC5 invokes this trigger handler via the "
+        "admin_scan_pass real-trigger-fire helper described in the file's own docstring — same "
+        "untagged-assertion shape as admin_scan_start — gts-4p1h.",
 }
 
 __all__ = [
