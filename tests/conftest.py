@@ -182,8 +182,26 @@ def pytest_configure(config):
     _duration_baseline = di.load_baseline() if _duration_enabled else {}
 
 
+# --- gts-x16f / NUUTS Phase 0: feature partition, orthogonal to the tier markers ---
+#
+# EXCLUSION_MARKERS is the registry of named exclusion markers the feature stamp
+# below must skip. doc_export_wip is the only entry today; sec6a's invariant is
+# that a test carrying one of these must NEVER be swept into feature_action by
+# default -- that silent mislabelling is exactly what the exclusion exists to
+# prevent. A future exclusion is added to this frozenset, never hardcoded at the
+# stamp call site.
+EXCLUSION_MARKERS: frozenset[str] = frozenset({"doc_export_wip"})
+
+# Feature markers the stamp treats as "already classified" -- an item carrying
+# any of these is left alone (the stamp is a default, not an override).
+# feature_export is deliberately absent: it is not registered in pyproject.toml
+# yet (Phase 5), so no item can carry it today.
+_FEATURE_MARKERS: tuple[str, ...] = ("feature_format", "feature_action")
+
+
 def pytest_collection_modifyitems(session, config, items):
-    """Progress-counter total, plus gts-aqpk's tier classification.
+    """Progress-counter total, plus gts-aqpk's tier classification and
+    gts-x16f's feature classification.
 
     Tiering is one explicit opt-in marker (`no_live_session`, applied per
     module) with its complement derived here, rather than two hand-applied
@@ -201,15 +219,77 @@ def pytest_collection_modifyitems(session, config, items):
       round-trip cost it may or may not need) rather than silently joining a
       tier that skips the pre-flights it depends on.
 
+    Feature classification (gts-x16f) follows the identical total-by-
+    construction shape, orthogonal to the tier stamp above: an item carrying
+    neither a feature marker (`_FEATURE_MARKERS`) nor a named exclusion marker
+    (`EXCLUSION_MARKERS`) is stamped `feature_action` -- the largest existing
+    suite, so a new file with no marker at all defaults into it rather than
+    into nothing. An item already carrying a feature marker, or a registered
+    exclusion marker (e.g. `doc_export_wip`), is left untouched: the stamp is
+    a default, not an override, and the exclusion skip is the load-bearing
+    half of the invariant (sec6a) -- it is what stops doc_export_wip's tests
+    from being silently relabelled feature_action.
+
     This hook runs ahead of pytest's own mark-expression deselection (conftest
     plugins are registered after, and so are called before, the builtin `mark`
-    plugin), which is what makes `-m live` resolvable at all.
+    plugin), which is what makes `-m live` / `-m feature_action` / `-m ui`
+    resolvable at all.
     """
     global _duration_total
     for item in items:
         if item.get_closest_marker("no_live_session") is None:
             item.add_marker(pytest.mark.live)
+        if any(item.get_closest_marker(name) is not None for name in _FEATURE_MARKERS):
+            continue
+        if any(item.get_closest_marker(name) is not None for name in EXCLUSION_MARKERS):
+            continue
+        item.add_marker(pytest.mark.feature_action)
     _duration_total = len(items)
+
+
+# gts-x16f: items the mark plugin's own deselection (based on the current -m
+# expression) drops, captured via pytest's `pytest_deselected` hook so the
+# report header below can measure the ACTUAL deselection rather than assert a
+# hardcoded count. Populated after pytest_collection_modifyitems above runs
+# (see that hook's docstring for the ordering), so items here already carry
+# the final feature/ui markers.
+_deselected_items: list = []
+
+
+def pytest_deselected(items):
+    _deselected_items.extend(items)
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config):
+    """gts-x16f: derive the 'UI EXCLUDED' note from this run's own mark-expression
+    deselection -- never hardcoded. A hardcoded banner keeps printing after the
+    last UI test is deleted and says nothing when someone forgets to mark a new
+    one; deriving it from the deselection count makes the note a measurement.
+
+    Moved here from `pytest_report_header` (gts-x16f fix): the header hook fires
+    during `pytest_sessionstart`, before collection -- and therefore before the
+    `mark` plugin's own `pytest_collection_modifyitems` has deselected anything
+    against the run's `-m` expression, so `_deselected_items` was always empty
+    and the note never printed. `pytest_terminal_summary` runs at the very end
+    of the session, strictly after collection/deselection has happened, so
+    `_deselected_items` is populated by the time this reads it.
+    """
+    by_feature: dict[str, int] = {}
+    for item in _deselected_items:
+        if item.get_closest_marker("ui") is None:
+            continue
+        for feature in _FEATURE_MARKERS:
+            if item.get_closest_marker(feature) is not None:
+                by_feature[feature] = by_feature.get(feature, 0) + 1
+    if not by_feature:
+        return
+    for feature in sorted(by_feature):
+        count = by_feature[feature]
+        suffix = feature.split("_", 1)[1]  # "feature_format" -> "format"
+        terminalreporter.write_line(
+            f"UI EXCLUDED: {count} {feature} ui test(s) not run. "
+            f"Run pnpm run test:regression:{suffix}-ui to cover them."
+        )
 
 
 def _timestamp() -> str:

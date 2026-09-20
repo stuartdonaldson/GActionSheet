@@ -38,7 +38,7 @@ from __future__ import annotations
 import re
 from xml.etree import ElementTree as ET
 
-from document_export.package import NS
+from nuuts_docx.package import NS
 
 ET.register_namespace("w", NS["w"])
 ET.register_namespace("r", NS["r"])

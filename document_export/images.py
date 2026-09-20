@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import pathlib
 
-from document_export.package import NS
+from nuuts_docx.package import NS
 from document_export.schema import (
     SEGMENT_MAIN,
     make_block_id,

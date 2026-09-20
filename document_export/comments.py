@@ -18,7 +18,7 @@ disposition stage docx-harness used for `document.revision_id`.
 """
 from __future__ import annotations
 
-from document_export.package import NS
+from nuuts_docx.package import NS
 from document_export.revisions import block_text
 from document_export.schema import drop_if_empty, normalize_line
 from document_export.structure import paragraph_all_text

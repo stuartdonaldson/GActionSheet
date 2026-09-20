@@ -1,16 +1,18 @@
 # GC Formatting Specification — Current Implemented State
 
-Concise, current-state specification of what `document_format/` actually enforces, reconciled
-against the source standard it implements (GC Procedure 02-01, reproduced in full at the bottom).
-This is **not** a decision log — `knowledge-base/staging/gc-formatting.md` already has that, with
-dates and rationale for how each value got picked. This document is the thing to diff against a
-future revision of GC Procedure 02-01, or to hand to the Governance Committee as a proposed
-replacement for the ambiguous parts of it. Update it whenever a rule below changes; each module's
-own docstring should point here rather than restate this content.
+Concise, current-state specification of what `gcformat_spec/` (the executable oracle, split out
+of the original `document_format/` POC at gts-atpv.33) actually enforces, reconciled against the
+source standard it implements (GC Procedure 02-01, reproduced in full at the bottom). This is
+**not** a decision log — `knowledge-base/staging/gc-formatting.md` already has that, with dates
+and rationale for how each value got picked. This document is the thing to diff against a future
+revision of GC Procedure 02-01, or to hand to the Governance Committee as a proposed replacement
+for the ambiguous parts of it. Update it whenever a rule below changes; each module's own
+docstring should point here rather than restate this content.
 
 **Source of truth for values:** if this document and the code disagree, the code
-(`document_format/styles.py`, `classify.py`, `strip.py`, `cleanup.py`, `frontmatter.py`,
-`geometry.py`, `report.py`) is correct and this document is stale — fix this document.
+(`gcformat_spec/styles.py`, `classify.py`, `strip.py`, `cleanup.py`, `frontmatter.py`,
+`geometry.py`, `report.py`, `conform.py`; the archived POC's mutation logic lives in
+`document_format/archive/`) is correct and this document is stale — fix this document.
 
 ---
 
@@ -113,8 +115,10 @@ as a report finding instead ("footer pagination not enforced: ... requires manua
 
 **10 — Bibliography alphabetized.** Report-only, never mutated (reordering source content is
 destructive). Sort key: text before the first comma (last name), or the full entry text when there
-is no comma (no stated author, sorts by title). Scanned only in the body (after front matter, see
-below).
+is no comma (no stated author, sorts by title). Scanned only inside the bibliography section — the
+paragraphs between a heading whose text is exactly "Bibliography" (case-insensitive) and the next
+heading — and only in the body (after front matter, see below). A document with no such heading
+yields no rule 10 findings.
 
 **11 — Footnotes not used.** Report-only, never mutated. Counts `w:footnoteReference` occurrences
 in the body (front matter excluded).

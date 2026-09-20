@@ -49,11 +49,14 @@ from __future__ import annotations
 
 import re
 
-from document_format.ooxml import for_each_element, wtag
+from gcformat_spec.frontmatter import front_matter_end as front_matter_end
+from nuuts_docx.ooxml import for_each_element, wtag
 
-_P_RE = re.compile(r"<w:p\b[^>]*(?:/>|>.*?</w:p>)", re.S)
-_INSTR_TOC_RE = re.compile(r"<w:instrText\b[^>]*>\s*TOC\b")
-_FLDCHAR_RE = re.compile(r'<w:fldChar\b[^>]*\bw:fldCharType="(begin|separate|end)"')
+# gts-atpv.33: front_matter_end (pure TOC-boundary detection) now lives in
+# gcformat_spec.frontmatter (the oracle) -- re-exported here under the same
+# name so every existing caller in this archived module keeps working
+# unchanged. The MUTATION half (freeze_front_matter_formatting and its
+# helpers below) stays here -- it is POC behavior, not part of the spec.
 
 _STYLE_RE_TMPL = r'<w:style\b[^>]*\bw:styleId="{style_id}"[^>]*>.*?</w:style>'
 _SPACING_ATTR_RE = re.compile(r'<w:spacing\b([^>]*)/>')
@@ -161,26 +164,3 @@ def freeze_front_matter_formatting(
     body_xml = document_xml[front_matter_end:]
     frozen = for_each_element(front_matter_xml, "p", _make_freeze_paragraph(original))
     return frozen + body_xml
-
-
-def front_matter_end(document_xml: str) -> int:
-    """Character offset in document_xml just past the closing </w:p> of the
-    paragraph containing the TOC field's closing fldChar. Returns 0 (no
-    front matter) if no TOC field is found."""
-    in_toc_field = False
-    depth = 0
-    for m in _P_RE.finditer(document_xml):
-        fragment = m.group(0)
-        if not in_toc_field:
-            if not _INSTR_TOC_RE.search(fragment):
-                continue
-            in_toc_field = True
-        for fm in _FLDCHAR_RE.finditer(fragment):
-            kind = fm.group(1)
-            if kind == "begin":
-                depth += 1
-            elif kind == "end":
-                depth -= 1
-                if depth <= 0:
-                    return m.end()
-    return 0

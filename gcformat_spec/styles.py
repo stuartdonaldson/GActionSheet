@@ -24,7 +24,7 @@ style on top of that.
 """
 from __future__ import annotations
 
-from document_format.ooxml import FragmentNotFound, replace_element, wtag
+from nuuts_docx.ooxml import FragmentNotFound, replace_element, wtag
 
 FONT = "Times New Roman"
 NORMAL_SIZE_HALF_PT = 24  # 12pt
@@ -32,6 +32,15 @@ HEADING1_SIZE_HALF_PT = 32  # 16pt
 HEADING2_SIZE_HALF_PT = 30  # 15pt
 HEADING3_SIZE_HALF_PT = 28  # 14pt
 HEADING4_SIZE_HALF_PT = 26  # 13pt
+
+# Whole-point equivalents (gts-atpv.33: named constants for docx.shared.Pt()
+# comparisons in tests/test_format_document.py -- previously hardcoded as
+# e.g. Pt(16), the exact anti-pattern this split exists to stop propagating).
+NORMAL_SIZE_PT = NORMAL_SIZE_HALF_PT // 2
+HEADING1_SIZE_PT = HEADING1_SIZE_HALF_PT // 2
+HEADING2_SIZE_PT = HEADING2_SIZE_HALF_PT // 2
+HEADING3_SIZE_PT = HEADING3_SIZE_HALF_PT // 2
+HEADING4_SIZE_PT = HEADING4_SIZE_HALF_PT // 2
 
 # Rule 7 (single-spaced within a paragraph) + rule 8 (double-spaced between
 # paragraphs/headed sections), expressed as style-level w:spacing rather than

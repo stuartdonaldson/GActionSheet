@@ -12,7 +12,7 @@ import sys
 from document_export.acquire import AcquisitionError, acquire_docx_by_id, acquire_docx_from_file, resolve_title
 from document_export.build import build_export
 from document_export.images import write_image_files
-from document_export.package import DocxPackage, PackageError
+from nuuts_docx.package import DocxPackage, PackageError
 from document_export.schema import sanitize_filename
 
 

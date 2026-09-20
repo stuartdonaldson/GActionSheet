@@ -28,7 +28,7 @@ from __future__ import annotations
 import datetime as _dt
 
 from document_export.comments import resolve_comments
-from document_export.package import DocxPackage
+from nuuts_docx.package import DocxPackage
 from document_export.revisions import build_document_views, build_revision_groups
 from document_export.schema import PRODUCER, SCHEMA_VERSION
 from document_export.structure import walk_structure

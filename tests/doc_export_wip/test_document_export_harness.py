@@ -47,7 +47,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from document_export.build import build_export  # noqa: E402
 from document_export.comments import resolve_comments  # noqa: E402
-from document_export.package import DocxPackage, PackageError  # noqa: E402
+from nuuts_docx.package import DocxPackage, PackageError  # noqa: E402
 from document_export.images import write_image_files  # noqa: E402
 from document_export.schema import (  # noqa: E402
     make_block_id,

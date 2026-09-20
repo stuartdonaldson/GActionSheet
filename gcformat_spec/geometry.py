@@ -7,7 +7,7 @@ the Normal style definition, not here — see styles.py and D4.
 """
 from __future__ import annotations
 
-from document_format.ooxml import FragmentNotFound, replace_element, wtag
+from nuuts_docx.ooxml import FragmentNotFound, replace_element, wtag
 
 MARGIN_TOP_TWIPS = 1440  # 1 in
 MARGIN_BOTTOM_TWIPS = 1440  # 1 in

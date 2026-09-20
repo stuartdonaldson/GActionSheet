@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 
 from document_export import images, revisions
-from document_export.package import NS
+from nuuts_docx.package import NS
 from document_export.schema import (
     SEGMENT_MAIN,
     drop_if_empty,

@@ -1,12 +1,13 @@
 {
   "name": "gactionsheet",
   "version": "0.2.5",
-  "build": 13,
+  "build": 74,
   "private": true,
   "packageManager": "pnpm@11.15.1",
   "scripts": {
     "preinstall": "only-allow pnpm",
     "export-contract": "node scripts/export-contract.js",
+    "lint": "eslint src/",
     "push": "node manage-deployments.js --deploy-dev",
     "deploy:test": "node manage-deployments.js --deploy-test",
     "deploy:prod": "node manage-deployments.js --deploy-prod",
@@ -22,6 +23,10 @@
     "test:ui-smoke": "pnpm run test:prep && SCN_TRACE=1 /mnt/c/dev/venvs/uv1/bin/python3 -m pytest tests/test_ui_smoke.py -s -m smoke",
     "test:full": "pnpm run test:prep && /mnt/c/dev/venvs/uv1/bin/python3 -m pytest --alluredir=test-results/allure-results --junitxml=test-results/junit/pytest.xml && pnpm exec playwright test --config tests/playwright/playwright.config.js",
     "test:regression": "pnpm run test:local -- --ff && pnpm run test:live -- --ff",
+    "test:regression:format": "/mnt/c/dev/venvs/uv1/bin/python3 -m pytest --ignore=tests/doc_export_wip -m \"feature_format and not ui\" -q",
+    "test:regression:format-ui": "/mnt/c/dev/venvs/uv1/bin/python3 -m pytest --ignore=tests/doc_export_wip -m \"feature_format and ui\" -q",
+    "test:regression:action": "/mnt/c/dev/venvs/uv1/bin/python3 -m pytest --ignore=tests/doc_export_wip -m \"feature_action and not ui\" -q",
+    "test:regression:action-ui": "/mnt/c/dev/venvs/uv1/bin/python3 -m pytest --ignore=tests/doc_export_wip -m \"feature_action and ui\" -q",
     "test:report": "allure generate test-results/allure-results -o allure-report --clean",
     "test:serve": "pnpm run test:report && allure open allure-report -h 0.0.0.0 -p 5050",
     "test:cycle": "pnpm run test:full; pnpm run test:report",
@@ -47,6 +52,7 @@
   "devDependencies": {
     "@playwright/test": "1.59.1",
     "allure-playwright": "^3.9.0",
+    "eslint": "^10.10.0",
     "only-allow": "1.2.2"
   }
 }

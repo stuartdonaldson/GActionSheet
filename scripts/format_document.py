@@ -17,7 +17,7 @@ import sys
 # scripts/ is not the project root -- see export_document.py's identical guard.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from document_format.cli import main  # noqa: E402
+from document_format.archive.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())

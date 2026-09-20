@@ -17,7 +17,7 @@ from document_export.acquire import (
     acquire_docx_from_file,
     acquire_docx_from_url,
 )
-from document_format.transform import FormatError, format_document
+from document_format.archive.transform import FormatError, format_document
 
 CACHE_FILENAME = "source.docx"
 OUTPUT_FILENAME = "formatted.docx"

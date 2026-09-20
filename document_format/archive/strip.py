@@ -41,10 +41,14 @@ document_format.frontmatter.front_matter_end (owner decision 2026-09-11).
 """
 from __future__ import annotations
 
-from document_format.ooxml import for_each_element, wtag
+from gcformat_spec.strip import PARA_PROPS_STYLE_OWNED, RUN_PROPS_STYLE_OWNED
+from nuuts_docx.ooxml import for_each_element, wtag
 
-_RUN_PROPS_TO_STRIP = ("rFonts", "sz", "szCs", "b", "bCs", "color")
-_PARA_PROPS_TO_STRIP = ("jc", "spacing")
+# gts-atpv.33: the owned-property vocabulary itself now lives in
+# gcformat_spec.strip (the oracle) -- these aliases keep this module's own
+# code unchanged below.
+_RUN_PROPS_TO_STRIP = RUN_PROPS_STYLE_OWNED
+_PARA_PROPS_TO_STRIP = PARA_PROPS_STYLE_OWNED
 
 
 def _strip_rpr(rpr) -> bool:

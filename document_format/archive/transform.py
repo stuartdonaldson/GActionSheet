@@ -79,10 +79,11 @@ from __future__ import annotations
 
 import re
 
-from document_export.package import DocxPackage, PackageError
-from document_format import classify, cleanup, frontmatter, geometry, lists, strip, styles
-from document_format import report as report_mod
-from document_format.writer import rebuild_docx
+from document_format.archive import cleanup, frontmatter, lists, strip
+from document_format.archive.writer import rebuild_docx
+from gcformat_spec import classify, geometry, styles
+from gcformat_spec import report as report_mod
+from nuuts_docx.package import DocxPackage, PackageError
 
 _P_COUNT_RE = re.compile(r"<w:p\b[^>]*(?:/>|>.*?</w:p>)", re.S)
 

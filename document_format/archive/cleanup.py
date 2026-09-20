@@ -55,42 +55,13 @@ apply_footer_pagination) -- see transform.py.
 """
 from __future__ import annotations
 
-import re
+from gcformat_spec.cleanup import should_remove as _should_remove
+from nuuts_docx.ooxml import remove_elements
 
-from document_format.ooxml import remove_elements
-
-_T_RE = re.compile(r"<w:t\b[^>]*>(.*?)</w:t>", re.S)
-
-_GUARD_MARKERS = (
-    "<w:commentRangeStart",
-    "<w:commentRangeEnd",
-    "<w:commentReference",
-    "<w:bookmarkStart",
-    "<w:bookmarkEnd",
-    "<w:drawing",
-    "<w:pict",
-    "<w:object",
-    "<w:sectPr",
-    "<w:fldChar",
-    "<w:instrText",
-)
-
-
-def _is_blank(fragment: str) -> bool:
-    visible_text = "".join(_T_RE.findall(fragment))
-    return visible_text.strip() == ""
-
-
-def _has_guard_marker(fragment: str) -> bool:
-    return any(marker in fragment for marker in _GUARD_MARKERS)
-
-
-def _should_remove(fragment: str, is_last: bool) -> bool:
-    if is_last:
-        return False
-    if not _is_blank(fragment):
-        return False
-    return not _has_guard_marker(fragment)
+# gts-atpv.33: the blank-paragraph detection predicates (is_blank,
+# has_guard_marker, should_remove) now live in gcformat_spec.cleanup (the
+# oracle) -- this module imports should_remove rather than redefining it, so
+# detection and removal cannot drift apart.
 
 
 def apply_blank_paragraph_cleanup(document_xml: str, front_matter_end: int = 0) -> str:

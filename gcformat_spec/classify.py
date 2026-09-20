@@ -45,7 +45,7 @@ from __future__ import annotations
 import re
 from xml.etree import ElementTree as ET
 
-from document_format.ooxml import for_each_element, wtag
+from nuuts_docx.ooxml import for_each_element, wtag
 
 HEADING1 = "Heading1"
 HEADING2 = "Heading2"

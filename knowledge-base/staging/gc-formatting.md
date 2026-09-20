@@ -125,7 +125,7 @@ issues, each investigated and resolved the same session:
 **F1 — between-paragraph spacing (rule 8) too subtle.** The style-level `w:spacing w:after` value
 was 240 twips (12pt, "one extra line") — confirmed present and correctly applied, but visually
 read as no spacing next to single-spaced lines. **Resolved:** bumped to 480 twips (24pt, a full
-extra blank line). `document_format/styles.py`'s `BETWEEN_PARAGRAPH_TWIPS`.
+extra blank line). `gcformat_spec/styles.py`'s `BETWEEN_PARAGRAPH_TWIPS`.
 
 **F2 — Heading 1/Heading 2 font.** Original scope (2026-09-10) excluded Heading 1/Heading 2 from
 all processing, so they stayed whatever font the source used. **Resolved, decision reversed:**
@@ -140,7 +140,7 @@ F2 above initially kept Heading 1/Heading 2 at their own existing size, reasonin
 forces a size on Heading 3/Heading 4 ("titles"). The owner overrode that the same day: Heading 1 is
 now forced to 16pt, Heading 2 to 15pt — a house-style choice on top of rule 6's silence, not a
 reading of it, matching how Heading 3/4 already work (`HEADING1_SIZE_HALF_PT`/`HEADING2_SIZE_HALF_PT`
-in `document_format/styles.py`). Separately, all four heading levels (1–4) are now centered
+in `gcformat_spec/styles.py`). Separately, all four heading levels (1–4) are now centered
 (`w:jc="center"` on each style definition) — GC rule 4 only says "headings are bold"; centering is
 an owner house-style decision layered on top, not a GC rule reading. `strip.py`'s existing paragraph-
 level `w:jc` removal (D5) already covers stripping any conflicting direct alignment on heading
@@ -184,7 +184,7 @@ run in either fixture carries an explicit `w:rStyle="HeadingNChar"`, so this was
 of any visibly-wrong heading font in ordinary document text (already correct via the paragraph
 style's own rPr) — it's a real but Word-UI-chrome-scoped inconsistency (style gallery preview /
 linked-style display), fixed for correctness. **Resolved:** `_normalize_heading_char` in
-`document_format/styles.py` normalizes each present HeadingNChar to TNR + bold + the same forced
+`gcformat_spec/styles.py` normalizes each present HeadingNChar to TNR + bold + the same forced
 size as its linked paragraph style; character styles have no `pPr`, so centering/spacing stay
 paragraph-style-only, untouched here.
 

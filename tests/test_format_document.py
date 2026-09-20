@@ -23,9 +23,14 @@ import pytest
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
 
-from document_format import classify, cleanup, lists, strip, styles
-from document_format import report as report_mod
-from document_format.transform import format_document
+from document_format.archive import cleanup, lists, strip
+from document_format.archive.transform import format_document
+from gcformat_spec import classify, styles
+from gcformat_spec import report as report_mod
+from gcformat_spec.conform import assert_leadin_bold as _assert_leadin_bold
+from gcformat_spec.conform import check_document
+from gcformat_spec.conform import front_matter_paragraph_count as _front_matter_paragraph_count
+from gcformat_spec.conform import heading_blocks as _heading_blocks
 
 pytestmark = pytest.mark.no_live_session
 
@@ -38,12 +43,6 @@ _T_RE = re.compile(r"<w:t\b[^>]*>(.*?)</w:t>", re.S)
 def _load_fixture_bytes(path: str = FIXTURE_PATH) -> bytes:
     with open(path, "rb") as f:
         return f.read()
-
-
-def _heading_blocks(document_xml: str, style_id: str) -> list[str]:
-    """Every <w:p>...</w:p> block whose pPr carries pStyle val=style_id."""
-    blocks = re.findall(r"<w:p\b.*?</w:p>", document_xml, re.S)
-    return [b for b in blocks if f'<w:pStyle w:val="{style_id}"' in b]
 
 
 def _hyperlink_fragment(document_xml: str, anchor_text: str, *, external: bool = False) -> str:
@@ -69,123 +68,36 @@ def _find_paragraph_starting_with(doc, prefix: str):
     raise AssertionError(f"no paragraph found starting with {prefix!r}")
 
 
-def _assert_leadin_bold(doc, prefix: str) -> None:
-    """AC6: the paragraph's leading `prefix` (tokens + colon) must be bold;
-    nothing after it may be. Walks runs in order tracking character
-    position, so it also proves the run was split cleanly at the colon
-    boundary when the boundary falls inside a single source run."""
-    p = _find_paragraph_starting_with(doc, prefix)
-    n = len(prefix)
-    pos = 0
-    for r in p.runs:
-        run_len = len(r.text)
-        if run_len == 0:
-            continue
-        start, end = pos, pos + run_len
-        pos = end
-        if end <= n:
-            assert r.font.bold, f"{prefix!r}: expected bold run in lead-in span, got {r.text!r}"
-        elif start >= n:
-            assert not r.font.bold, f"{prefix!r}: expected non-bold run after lead-in span, got {r.text!r}"
-        else:
-            raise AssertionError(f"{prefix!r}: run {r.text!r} straddles the lead-in boundary unexpectedly")
-    assert pos >= n, f"{prefix!r}: paragraph shorter than the expected lead-in"
-
-
-def _front_matter_paragraph_count(doc) -> int:
-    """Number of doc.paragraphs entries that precede the document's first
-    <w:sdt> (the TOC's structured document tag wrapper). python-docx's
-    doc.paragraphs is built by iterating direct <w:body> children in order
-    and collecting <w:p> ones -- it never descends into an <w:sdt> -- so
-    this count, used as a doc.paragraphs[:count] prefix, is exactly the set
-    of paragraphs document_format.frontmatter.front_matter_end also
-    considers front matter (title page + TOC), expressed the way
-    python-docx exposes it instead of by raw character offset. Counted by
-    index rather than tracked by element identity: lxml/python-docx element
-    wrapper objects are not interned, so id() on them is a raw memory
-    address that CPython can and does reuse once a wrapper is garbage
-    collected -- an id()-keyed set silently collides across distinct
-    elements instead of raising, which is what made an earlier version of
-    this helper undercount."""
-    count = 0
-    seen_sdt = False
-    for child in doc.element.body:
-        local_tag = child.tag.rsplit("}", 1)[-1]
-        if local_tag == "sdt":
-            seen_sdt = True
-            continue
-        if local_tag == "p" and not seen_sdt:
-            count += 1
-    return count
-
-
-def _assert_no_stray_direct_formatting(doc, front_matter_count: int) -> None:
-    """AC8, document-wide: no run (outside front matter -- see
-    _front_matter_paragraph_count, owner decision 2026-09-11 -- and outside
-    a hyperlink, which python-docx's paragraph.runs already excludes -- see
-    document_format/strip.py's hyperlink exemption) carries direct
-    w:rFonts/w:sz, and any direct w:b present falls exactly within the bold
-    lead-in span classify.leadin_bold_length computes for that paragraph's
-    own text. Generalizes the fixed-prefix AC6 spot-checks above into a
-    whole-document invariant now that strip (gts-uy6d) exists to make it
-    true everywhere, not just at the four hand-picked prefixes. Heading1/
-    Heading2 paragraphs are no longer skipped (owner decision 2026-09-11):
-    they are strip-governed like every other non-front-matter paragraph."""
-    for p in doc.paragraphs[front_matter_count:]:
-        n = classify.leadin_bold_length(p.text)
-        pos = 0
-        for r in p.runs:
-            assert r.font.name is None, f"stray direct font on {r.text!r} in {p.text[:40]!r}"
-            assert r.font.size is None, f"stray direct size on {r.text!r} in {p.text[:40]!r}"
-            run_len = len(r.text)
-            start, end = pos, pos + run_len
-            pos = end
-            if r.font.bold:
-                assert n is not None and end <= n, (
-                    f"stray direct bold on {r.text!r} in {p.text[:40]!r} "
-                    f"outside the computed lead-in span (n={n})"
-                )
-
-
-def test_gc_style_test_docx_is_correctly_formatted():
+def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     original_bytes = _load_fixture_bytes()
 
     new_bytes, report = format_document(original_bytes)
     doc = docx.Document(io.BytesIO(new_bytes))
 
-    # AC 7 — margins exactly 1"/1"/0.75"/0.75"
-    section = doc.sections[0]
-    assert section.top_margin == docx.shared.Inches(1)
-    assert section.bottom_margin == docx.shared.Inches(1)
-    assert section.left_margin == docx.shared.Inches(0.75)
-    assert section.right_margin == docx.shared.Inches(0.75)
+    # gts-atpv.33: written to disk once so gcformat_spec.conform.check_document
+    # (which opens the zip itself, taking a path not bytes) can assert
+    # against the identical checker every other implementation uses, rather
+    # than this test keeping a private copy of the same assertions.
+    formatted_path = tmp_path / "gc-style-test-formatted.docx"
+    formatted_path.write_bytes(new_bytes)
+    violations = check_document(formatted_path)
 
-    # D4 style definitions — Normal 12pt TNR, not bold. Rule 8 spacing: owner
-    # review of a small test fixture on 2026-09-11 found 12pt after-spacing
-    # too subtle and it was briefly bumped to 24pt; a same-day review of a
-    # real production document showed 12pt was in fact correct there, so it
-    # was reverted back to 12pt (see styles.py's BETWEEN_PARAGRAPH_TWIPS).
-    normal = doc.styles["Normal"]
-    assert normal.font.name == "Times New Roman"
-    assert normal.font.size == Pt(12)
-    assert not normal.font.bold
-    assert normal.paragraph_format.space_after == Pt(12), (
-        "rule 8: between-paragraph spacing must be 12pt (owner decision 2026-09-11, reverted)"
-    )
+    # AC 7 — margins exactly 1"/1"/0.75"/0.75" (gcformat_spec.conform.check_margins).
+    margin_violations = [v for v in violations if v.rule == "rule2-margins"]
+    assert margin_violations == [], margin_violations
 
-    # D4 — Heading 3 14pt TNR bold, centered (centering: owner decision 2026-09-11)
-    heading3 = doc.styles["Heading 3"]
-    assert heading3.font.name == "Times New Roman"
-    assert heading3.font.size == Pt(14)
-    assert heading3.font.bold
-    assert heading3.paragraph_format.alignment == WD_ALIGN_PARAGRAPH.CENTER
-
-    # D4 — Heading 4 13pt TNR bold, centered
-    heading4 = doc.styles["Heading 4"]
-    assert heading4.font.name == "Times New Roman"
-    assert heading4.font.size == Pt(13)
-    assert heading4.font.bold
-    assert heading4.paragraph_format.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    # D4 style definitions — Normal 12pt TNR, not bold; Heading 3/4 (and
+    # Heading 1/2, checked further below) forced size+bold+centered
+    # (gcformat_spec.conform.check_style_definitions, named constants from
+    # gcformat_spec.styles). Rule 8 spacing: owner review of a small test
+    # fixture on 2026-09-11 found 12pt after-spacing too subtle and it was
+    # briefly bumped to 24pt; a same-day review of a real production
+    # document showed 12pt was in fact correct there, so it was reverted
+    # back to 12pt (see gcformat_spec.styles.BETWEEN_PARAGRAPH_TWIPS).
+    style_violations = [
+        v for v in violations if v.rule.startswith("D4-style") or v.rule == "rule8-paragraph-spacing"
+    ]
+    assert style_violations == [], style_violations
 
     # Rule 9 — footer pagination begins at page 2 (this fixture already has
     # a first/default footer split; activating it is w:titlePg on sectPr).
@@ -290,24 +202,21 @@ def test_gc_style_test_docx_is_correctly_formatted():
     with zipfile.ZipFile(io.BytesIO(new_bytes)) as z:
         formatted_document_xml = z.read("word/document.xml").decode("utf-8")
 
-    heading1 = doc.styles["Heading 1"]
     heading2 = doc.styles["Heading 2"]
-    assert heading1.font.name == "Times New Roman"
-    assert heading1.font.bold
-    assert heading1.font.size == Pt(16), "Heading 1 must be forced to 16pt (owner decision 2026-09-11)"
-    assert heading1.paragraph_format.alignment == WD_ALIGN_PARAGRAPH.CENTER
-    assert heading2.font.name == "Times New Roman"
-    assert heading2.font.bold
-    assert heading2.font.size == Pt(15), "Heading 2 must be forced to 15pt (owner decision 2026-09-11)"
-    assert heading2.paragraph_format.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    # Heading 1/2 font/bold/size/centering are already proven by
+    # style_violations == [] above -- gcformat_spec.conform.check_style_
+    # definitions covers all five styles (Normal, Heading 1-4), so no
+    # per-attribute re-assertion is needed here (gts-atpv.33: conform.py is
+    # the single source of truth for these named-constant values).
 
     # Differential proof that size is FORCED, not preserved: this fixture's
     # source Heading1 already happens to be 16pt (sz=32) -- no signal there --
-    # but its source Heading2 is 13pt (sz=26), which the forced-15pt value
-    # must override.
+    # but its source Heading2 is 13pt (sz=26), which the forced
+    # styles.HEADING2_SIZE_PT value must override.
     original_doc = docx.Document(io.BytesIO(original_bytes))
     assert heading2.font.size != original_doc.styles["Heading 2"].font.size, (
-        "Heading 2 size must be forced, not preserved -- this fixture's source size differs from 15pt"
+        f"Heading 2 size must be forced, not preserved -- this fixture's source size "
+        f"differs from {styles.HEADING2_SIZE_PT}pt"
     )
     assert _heading_blocks(original_document_xml, "Heading1"), "fixture has no Heading1 paragraphs to assert over"
     assert _heading_blocks(original_document_xml, "Heading2"), "fixture has no Heading2 paragraphs to assert over"
@@ -325,7 +234,11 @@ def test_gc_style_test_docx_is_correctly_formatted():
     # This fixture's styles.xml defines Heading1Char/2Char/3Char but not
     # Heading4Char, exercising _normalize_heading_char_if_present's
     # not-every-document-has-one branch.
-    for name, size_pt in (("Heading 1 Char", 16), ("Heading 2 Char", 15), ("Heading 3 Char", 14)):
+    for name, size_pt in (
+        ("Heading 1 Char", styles.HEADING1_SIZE_PT),
+        ("Heading 2 Char", styles.HEADING2_SIZE_PT),
+        ("Heading 3 Char", styles.HEADING3_SIZE_PT),
+    ):
         char_style = doc.styles[name]
         assert char_style.font.name == "Times New Roman", f"{name} font must be normalized"
         assert char_style.font.bold, f"{name} must be bold"
@@ -338,7 +251,7 @@ def test_gc_style_test_docx_is_correctly_formatted():
     # the original pre-mutation style's value), which is new content by
     # design, not something byte-identity could ever tolerate. See
     # frontmatter.freeze_front_matter_formatting.
-    from document_format.frontmatter import front_matter_end
+    from gcformat_spec.frontmatter import front_matter_end
 
     boundary = front_matter_end(original_document_xml)
     assert boundary > 0, "fixture must have a TOC field for this assertion to be meaningful"
@@ -374,13 +287,15 @@ def test_gc_style_test_docx_is_correctly_formatted():
     assert 'w:after="0"' in spacing_attrs, "TOC entry must be frozen against Normal's new after-spacing"
     assert 'w:before="60"' in spacing_attrs, "TOC entry's own pre-existing before-spacing must survive"
 
-    front_matter_count = _front_matter_paragraph_count(doc)
-
     # AC 8 — no run in the output carries direct font/size/bold properties
     # except a bold lead-in. Document-wide (excluding front matter, which is
-    # never stripped), not just the AC6 spot-checked prefixes (see
-    # _assert_no_stray_direct_formatting docstring).
-    _assert_no_stray_direct_formatting(doc, front_matter_count)
+    # never stripped), not just the AC6 spot-checked prefixes. Already
+    # computed above in `violations` (gcformat_spec.conform.check_document ->
+    # check_no_stray_direct_formatting) -- filtered here rather than
+    # recomputed, so this test and any other implementation assert through
+    # the identical checker (gts-atpv.33).
+    stray_violations = [v for v in violations if v.rule.startswith("AC8-stray")]
+    assert stray_violations == [], stray_violations
 
     # AC 9 — italic survives the strip. "charter" (non-hyperlink run, source
     # w:i/w:iCs) in the "1961 May 15 ..." paragraph.
@@ -824,7 +739,7 @@ def test_gc_style_test_docx_is_correctly_formatted():
     # Front matter/TOC exclusion, no-TOC path: this fixture has no TOC field,
     # so front_matter_end must return 0 (whole document in scope) rather than
     # erroring — the primary fixture only exercises the has-a-TOC path.
-    from document_format.frontmatter import front_matter_end as _fme
+    from gcformat_spec.frontmatter import front_matter_end as _fme
 
     assert _fme(synthetic_original_xml) == 0, "fixture unexpectedly has a TOC field"
 
@@ -834,8 +749,8 @@ def test_gc_style_test_docx_is_correctly_formatted():
     # Heading1 and one Heading2 paragraph, distinct from the primary
     # fixture's style-level-only check above.
     for style_id, style_name, forced_pt in (
-        ("Heading1", "Heading 1", 16),
-        ("Heading2", "Heading 2", 15),
+        ("Heading1", "Heading 1", styles.HEADING1_SIZE_PT),
+        ("Heading2", "Heading 2", styles.HEADING2_SIZE_PT),
     ):
         assert _heading_blocks(synthetic_original_xml, style_id), f"fixture has no {style_id} to assert over"
         style = synthetic_doc.styles[style_name]
@@ -855,7 +770,7 @@ def test_gc_style_test_docx_is_correctly_formatted():
 def test_cli_cache_resolution_avoids_network_without_force(tmp_path, monkeypatch):
     """AC 1/2 (D2): a .docx already in --out-dir is reused with no network
     call unless --force is passed."""
-    from document_format import cli
+    from document_format.archive import cli
 
     out_dir = tmp_path / "doc123"
     out_dir.mkdir()
