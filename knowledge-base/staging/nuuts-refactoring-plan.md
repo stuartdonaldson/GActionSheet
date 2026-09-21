@@ -681,6 +681,82 @@ fixed one of those, copy NUUTS-Shell's fixed version.
 
 ---
 
+### 9.6 Admin/diagnostic surface — tiering and the reusability test
+
+Every NUUTS repo inherits a standards baseline (§9.1). It should also inherit an
+**admin/diagnostic route surface**, for the same reason: five projects (GActionSheet, F3Go30,
+NDocs, PracticeMix, RankChoiceVoting) each independently built a route table + an `adminSecret`
+gate + a local caller script, and none of the sessions that built them ever flagged the
+duplication in the moment. The convergence is structural, not something anyone noticed — which is
+the argument for a pre-classified list rather than trusting a future session to spot it.
+
+**Prior art, not a new invention.** `GAS-Core/best-practices/gas-webapp-admin/README.md` already
+defines the day-one core five (`version`, `bootstrapSecret`, `setScriptProperties`,
+`getScriptProperties`, `getAuthInfo`), and `gas-deployment/RECOMMENDATION-declared-config.md`
+already proposes hoisting the gate itself into `libs/LibAdmin` with a declared `ungatedActions`
+list. This section records what **tier 2** is, and what admits an item into it.
+
+**NUUTS-Shell already carries the core four.** `NUUTS-Shell/src/Admin.js` implements
+`bootstrapSecret`, `setScriptProperties`, `getScriptProperties` and `getAuthInfo` — the last with a
+live tokeninfo lookup, so it reports the *granted* scopes rather than the manifest's declared ones.
+GActionSheet's own `src/Admin.js` has only the first two and is **deliberately not backfilled**: it
+is the Marketplace-integrated add-on and is archived at Phase C.
+
+**The build target is NUUTS-Shell, and that is a testing decision, not just a lifecycle one.**
+NUUTS-Shell shares GActionSheet's GCP project but has its own script project, webapp URL,
+NUUTS-Dispatch entry point and static pages, and is not registered in the Marketplace add-on SDK.
+That is what lets GCP permissions and full end-to-end testing be exercised without driving the
+add-on's Google Docs UI — the integration that makes the equivalent GActionSheet testing slow and
+flaky. At Phase C the Marketplace references repoint to the new URLs and script project, enabling
+the sidebar and UX from the shell.
+
+**Tier A — build now** (4+ projects, platform-generic, no domain noun): `getScriptProperties`
+(key names only), `getAuthInfo` (effective user + *granted* OAuth scopes, not the manifest's
+declared ones), `deleteScriptProperty`, `listTriggers`/`deleteOrphanedTriggers`, a scoped cache
+flush, and a stuck-lock escape hatch. Program-level tracking is epic `gts-tc9k` here; the route-level `[IMP]`/`[TST]` beads live in the
+NUUTS-Shell tracker, per the same split §9.2 already uses for `nuuts-rpo`. Additive to
+`Admin.js`, which `nuuts-phase6-webapp-split-design.md` confirms stays Shell and untouched by
+F1–F9 — so this work does not collide with the extraction sequence.
+
+**This surface is advisory. It gates no phase.** It is worth doing before Phases 4–6 stand up new
+repos that would otherwise each re-solve it, but that is a sequencing preference, not a gate, and
+nothing here is a precondition for Phase 3's DEV targets.
+
+**Tier B — register, build on second consumer:** the fixture-document clone/seed/rename
+*mechanism*; dump-a-platform-object-as-JSON; the observability probe plus the five-way-duplicated
+`query_axiom` CLI; the job `run`/`status`/`reset`/`verify` quartet. Registered in `gts-kho4`. The
+**single declared deploy-time config-setter slot** is deliberately not a new bead — it is Phase 1's
+plugin contract (`nuuts-phase6-webapp-split-design.md` §E(c) point 2), and belongs there.
+
+**Tier C — do not hoist:** anything with a domain noun in its name, a single consumer, or an
+explicit `spike_`/throwaway marker.
+
+**The admission test** — first decisive answer wins:
+
+1. **Noun test.** A domain noun in the name (action row, team, tracker, ballot, export folder) →
+   feature-local, stop. Only a platform noun (property, trigger, lock, cache, doc, folder, user,
+   scope, deployment) → candidate, continue.
+2. **Reason vs. mechanism.** Many items have a domain *reason for existing* but a generic
+   *mechanism* (`rename_doc_for_test` is a bare `DriveApp.setName`). Hoist the mechanism, keep the
+   reason in the feature. If the mechanism cannot be stated without the reason, it is feature-local.
+3. **Consumer count.** One consumer → keep local (default Shell when genuinely ambiguous). A
+   genuine second consumer in a different feature suite → hoist. This is the same trigger the
+   Phase 6 design applies in §D.3/§E(b), and the same one that gated the declined `ADM_` route set.
+4. **Read-only?** Read-only introspection hoists cheaply and needs no design debate. A mutating
+   route needs its gate class decided before it moves.
+5. **Declarable gate?** Not portable unless its gate class (`open` / `adminSecret` / `secret` /
+   `testToken`) can be declared rather than hardcoded — which is what `LibAdmin`'s
+   `ungatedActions` exists to allow.
+6. **Secret hygiene.** Key names and scope strings out; values and tokens never. Enforced by
+   convention, not by a framework guarantee — so it is a review item on every new admin route.
+
+*Evidence:* a session-mining pass over GActionSheet, F3Go30, NDocs and PracticeMix transcripts
+plus a code-artifact sweep of all five repos, 2026-09-21. F3Static and RankChoiceVoting have no
+local session history (RankChoiceVoting has a fully built `webAdmin.js`, so its admin work ran
+under a different cwd) — their evidence is code-artifact only.
+
+---
+
 ## 10. Housekeeping
 
 - `knowledge-base/staging/suite-composition.md` is a **child** of this plan: it needs a banner
@@ -693,3 +769,6 @@ fixed one of those, copy NUUTS-Shell's fixed version.
 - `knowledge-base/staging/archive/nuuts-refactoring-plan-2026-09-21-history.md` holds every
   superseded decision, rejected option and amendment blockquote this rewrite removed. Consult it
   before reopening any decision in §6.
+- The admin/diagnostic surface (§9.6) is a standards-baseline concern, not a phase. Its Tier A work
+  (epic `gts-tc9k`) is additive to `src/Admin.js` and independent of the F1–F9 extraction sequence, so
+  it can run alongside any phase. Route-level beads live in the NUUTS-Shell tracker; `gts-tc9k` is program-level only.
