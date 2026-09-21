@@ -1,22 +1,172 @@
-# NUUTS refactoring plan (staged)
+# NUUTS refactoring plan
 
-**Status:** §6's decisions answered by the owner 2026-09-20 — **D7 = Option B (greenfield
-`NUUTS-Shell`, reusing the existing GCP project)**, which restructures §7. Ready to bead.
+**Current as of 2026-09-21.** This document states the *current* position only. Every decision
+below is settled; the history of how it got settled — the rejected options, the superseded
+gates, the cost accepted at each fork — lives in
+`knowledge-base/staging/archive/nuuts-refactoring-plan-2026-09-21-history.md` and nowhere else.
+Read the archive to learn *why*; read this to learn *what next*.
+
+**Beads are the authority on state.** §0's board is a human-readable rendering of the tracker,
+accurate as of the date above. When the two disagree, the beads are right and §0 is stale.
 
 **Scope.** Split this app into the features of the Northlake UU Tool Suite — **Action Item**,
 **Format**, **Export**, and whatever follows — so each can be developed, tested and tracked in
 parallel, while the user still installs **one** Marketplace add-on.
 
-**Companion:** `knowledge-base/staging/gcformat-test-plan.md` (the GC Format test strategy). It
-needs Phase 0 of this plan for the `feature_format` marker, and — since D7 = Option B — Phase S for
-the `nuuts_docx/` half of its stage 2, which is now a cross-repo move. In the other direction, D6
-makes Format the first feature extracted, so this plan's Phase 4 needs *its* stages 2 and 6. The
-dependency runs both ways; neither plan is optional to the other.
+**Companion plans.** `knowledge-base/staging/gcformat-test-plan.md` (GC Format test strategy) and
+`knowledge-base/staging/suite-composition.md` (the original one-sub-app design, now a child of this
+plan). `docs/suite-composition-deployment.md` is the DRAFT alignment artifact those two share.
 
-**This plan does not start from zero.** `knowledge-base/staging/suite-composition.md` (staged plan,
-15 beads, stage 0 closed 2026-08-27) and `docs/suite-composition-deployment.md` (DRAFT alignment
-artifact) already designed most of the mechanism, for one sub-app. §2 states exactly what carries
-over and what this plan adds.
+---
+
+## 0. Phase status board
+
+### At a glance
+
+| Phase | What it is | Status | Beads |
+|---|---|---|---|
+| **0** | Suite partition — per-feature test markers and entry points | ✅ **Done** (2026-09-21) | `gts-x16f`, `gts-pamd` — closed |
+| **2** | Action Item / shell reference measurement | ✅ **Done** (2026-09-21) | `gts-lrss` — closed |
+| **S** | Shell standup — the `NUUTS-Shell` repo and its script project | ✅ **Acceptance met** (2026-09-21) | `gts-4fyu`, `gts-3hwr` — TEST serves `?cmd=version` at v0.1.0.1; one owner step left (Script Properties) before the deploy chain runs clean end-to-end |
+| **1** | Mechanism — plugin contract, composer, namespace, registries | ⚪ **Ready to start** (deps met) | `gts-an8x`, `gts-3gw1`, `gts-qeis`, `gts-unhl`, `gts-9omu`, `gts-hcic` open; `gts-8v8w`/`gts-68vz` (route table) already closed |
+| **3** | Provenance stamp + per-feature DEV targets | ⚪ Not started — **not yet beaded** | — |
+| **4** | Feature #1 — **Format** extraction | ⚪ Not started — not yet beaded | — |
+| **5** | Feature #2 — **Export** extraction | ⚪ Not started | `gts-6zed`, `gts-lxfg`, `gts-8xef`, `gts-tygg` open (pre-existing, need generalizing) |
+| **6** | Feature #3 — **Action Item** extraction | ⚪ Not started — scope now known (§3) | — |
+| **C** | Cutover — Marketplace listing repoint, drift discharge, archive this repo | ⚪ Not started | — |
+
+Critical path: **S → 1 → 3 → (4 ‖ 5) → 6 → C.** Phase 2 is done and Phase 0 is done, and the GCP
+binding that was blocking Phase S was discharged 2026-09-21 — **nothing is blocked.** Phase 1 is the
+work to pick up.
+
+### What each phase delivers, and what it changes for you
+
+**Phase 0 — Suite partition. Done.**
+*Delivers:* `feature_format` / `feature_action` / `ui` pytest markers, four new regression entry
+points (`test:regression:format`, `:format-ui`, `:action`, `:action-ui`), a `conftest.py` stamp that
+gives every unmarked test a feature by default, and a report header that counts deselected UI tests
+from live data rather than a hardcoded string.
+*What changed for you:* you can now run just one feature's tests. `pnpm run test:regression` is
+unchanged and remains the single full-suite entry point (`H13`). Export's 117 tests were
+deliberately **not** classified — they stay behind the `doc_export_wip` exclusion until Phase 5
+moves them, because classifying an unextracted feature's tests is a guess about where they land.
+*No source moved.* This phase was additive and reversible by design, which is why it went first.
+
+**Phase 2 — Action Item / shell measurement. Done.**
+*Delivers:* `knowledge-base/staging/nuuts-phase2-measurement.md` — inbound/outbound reference counts
+for every candidate Action Item file.
+*What it changed:* two things, both larger than the plan assumed. (1) **`WebApp.js` must be split,
+not moved** — 37 of its 91 top-level definitions are Action-Item business logic that files across
+the tree call directly. (2) **Five files have no home yet** — `TeamListing.js`, `TeamSync.js`,
+`TeamActionWrite.js`, `DocView.js`, `Admin.js` all measured bidirectional; classifying them is
+Phase 6's job, not a guess made now. *Implication:* Phase 6 is materially bigger than a file move,
+and nothing should be planned for it that predates this measurement.
+
+**Phase S — Shell standup. Acceptance met (2026-09-21).**
+*Delivers:* the `NUUTS-Shell` repo at `/home/stuar/proj/NUUTS-Shell`, a new Apps Script project
+bound to the **existing** GCP project, the shell file set ported, the deploy pipeline working, and
+`?cmd=version` served correctly. Also — already delivered — the `nuuts-baseline` git tag in this
+repo and `scripts/port-forward-drift.js`.
+*Where it actually stands:* **done to its stated acceptance.** The owner bound the script project to
+the existing GCP project and ran `authorizeShell` in the editor on 2026-09-21 — all seven scopes
+consented, no failures — which discharged the blocker. `pnpm run deploy:test` then stamped, pushed
+and repointed TEST, and `?cmd=version` returns `{ok:true, version:"0.1.0.1", target:"TEST",
+env:"test", deploymentId}` over the wire. That is §7 row S's criterion in full.
+
+*One owner step remains before the deploy chain runs clean end to end:* `WEBAPP_SECRET` and
+`ADMIN_SECRET` are not yet Script Properties on the new project, so the four secret-gated
+post-deploy hooks return `unauthorized` and skip. The values are in the gitignored
+`NUUTS-Shell/local.settings.json` (freshly minted, deliberately not GActionSheet's). This does not
+gate Phase 1.
+
+*Two mechanism defects were fixed during standup, both in `NUUTS-Shell/manage-deployments.js`:*
+the static-portal pipeline is now gated behind `STATIC_PORTAL_PORTED = false` (the portal is not
+ported — `doc.html`/`gcformat.html` are absent and `scripts/static-pages.js` still declares
+`projectName: 'GActionSheet'`, the PUBLISHERS.md ownership key, so publishing would have run under
+the wrong project's identity); and `extraRows` must be a `(ctx) => rows` function, not an array.
+**Whoever ports the portal owns un-gating that flag and fixing `projectName` in the same change.**
+*Implications:* this tree is **not** frozen (see §8) — work continues here, which is the deliberate
+trade that keeps Format moving. In exchange, the port-forward drift check is load-bearing from
+today, not prudent housekeeping for later. Also note the tag's coverage gap recorded on `gts-4fyu`:
+`nuuts-baseline` points at commit `9538ca5`, so the ~77 uncommitted paths on `test-framework-upgrade`
+at tag time are invisible to `git diff nuuts-baseline..HEAD`.
+
+**Phase 1 — Mechanism. Ready to start.**
+*Delivers:* the sub-app plugin contract and its ADR, the `build/` composer (a `gas-deploy`
+`prePush` hook) and its assertions, the `EXP_`/`FMT_`/`AIT_` namespace work, and the menu registry.
+The route table with declared auth gates is already done (`gts-8v8w`).
+*Implications:* this is where "separate repos, one add-on" stops being a diagram and starts being
+code. **Before the namespace bead runs, amend `gts-hcic` from `GDX_` to `EXP_`** (D2) — a one-word
+edit now, an expensive second rename pass later. Every Phase 1 bead's wording still says "the
+exporter"; generalize each to "a feature" as part of the phase.
+*Not gated on GC Format.* The old stage-3 gate is lifted; Phase 1 needs only Phase 0.
+
+**Phase 3 — Provenance + per-feature DEV targets. Not yet beaded.**
+*Delivers:* each contributing sub-app's git SHA and dirty flag stamped into the deployment ledger
+and the `?cmd=version` payload; a `devTargets` map in `local.settings.json`; the composer learns to
+build a subset of features. Two features deployable to two DEV targets at once.
+*Why it matters more than the repo boundary:* the repo split is not what unblocks parallel work —
+**the single shared TEST deployment is.** Two people deploying two features today overwrite each
+other. This phase fixes that, and it also retires a standing methodology compromise: with an
+isolated DEV target, PROVEN-TO-FAIL can be discharged by a live red run again instead of by the
+structural-review substitute `gts-tz3j` authorized.
+*Implication for provenance:* without the stamp, model ③ records nowhere which revision of a
+feature is live. Dirty feature tree policy: **warn** on `--deploy-test` and `--deploy-dev`, **fail**
+on `--deploy-prod`.
+
+**Phase 4 — Format extraction. Not started.**
+*Delivers:* `GcFormat.js`, `GcFormatRules.js`, `GcFormatDialog.html`, `static-portal/src/gcformat.html`
+and `gcformat_spec/` move to `NUUTS-Format`; Format registered as a sub-app with its own DEV target
+and a green suite against it.
+*Why Format first:* its boundary was **designed** under ADR-0030, not discovered by audit — when
+something breaks here, the composer is the only suspect. It is also the feature under active
+development, so it is the one whose port-forward window most needs to be short.
+*Implications:* treat any mechanism defect found here as a **Phase 1 bug, not a Format bug**.
+Depends on GC Format test plan stages 2 and 6, and on `nuuts_docx/` already existing (it does —
+see §6, D5), because Format's Python imports Export's.
+
+**Phase 5 — Export extraction. Not started; beads exist but are exporter-specific.**
+*Delivers:* Export registered as a sub-app, its test surface contract, the move to its own repo —
+**and the whole export-test question**: establish whether the 117 excluded tests are still green,
+classify them `feature_export`, create the two entry points, retire `doc_export_wip`.
+*Implications:* the **baseline run comes first** — the extraction's scope is not known until
+someone knows which of those 117 tests currently pass. Nothing has run them since 2026-09-05. This
+is real debt of unknown size; it is separable from the extraction and can be taken as a standalone
+`[INF]` at any time if the wait is judged too long. Phase 5 may run **in parallel with Phase 4**
+once Phase 3 lands — disjoint files, disjoint suites, separate DEV targets.
+
+**Phase 6 — Action Item extraction. Not started.**
+*Delivers:* the largest and last cut. Scope is set by Phase 2's measurement, not by estimate.
+*Implications, and these are the sharp ones:* `WebApp.js` gets **split**, not relocated. The five
+unclassified `Team*`/`DocView`/`Admin` files get decided here. `SyncManager.js` is the most
+entangled file in the tree (37 inbound / 97 outbound, comment-stripped) and shell files call its
+*helper*-level functions rather than one entry point — that fan-in is the real work of this phase.
+Its port-forward window is unavoidably the longest, because until the other two features move, the
+residue left in the shell **is** this feature.
+
+**Phase C — Cutover. Not started.**
+*Delivers:* the Marketplace listing repointed at the new script project's deployment, Application
+Configuration migrated, the drift list discharged, the old script project's TEST/PROD deployments
+retired, this repo archived.
+*The known unmitigated risk:* reusing the existing GCP project is asserted to preserve the OAuth
+consent screen, client and granted scopes — **this was never verified.** The spike that would have
+verified it (`gts-cxgk`) was rejected by the owner on 2026-09-20 in exchange for not spending owner
+time up front. If the repoint forces re-consent or a new OAuth client, that is discovered *here*,
+with the shell repo already built. The cost is real and was accepted knowingly.
+*Gate:* the drift list is empty or **every entry is explicitly dispositioned** (§8). An
+undispositioned entry at cutover is work silently lost. "Looks like nothing important" is not a
+disposition.
+
+### What this means per feature
+
+| Feature | Where its code lives now | Where it is going | What changes for whoever works on it |
+|---|---|---|---|
+| **Action Item** (`AIT_`) | Everywhere — it and the shell are currently the same thing, including 37 definitions inside `WebApp.js` | Its own repo, **last** (Phase 6) | Nothing changes for a long time, then a lot changes at once. Its tests are the default marker (`feature_action`), so an unmarked new test lands here by construction. Until Phase 6, assume any file you touch may be shell, feature, or both. |
+| **Format** (`FMT_`) | `GcFormat*.js`, `gcformat.html`, `gcformat_spec/` — a clean boundary by construction | `NUUTS-Format`, **first** (Phase 4) | Development continues here in the meantime — the tree is not frozen. The cost of that is drift: every Format change made here after the `nuuts-baseline` tag must be replayed, superseded or dropped at cutover. Run `scripts/port-forward-drift.js` at session close, not at cutover. |
+| **Export** (`EXP_`) | `Procedure-Exporter.js`, `ExportFolderMap.js`, `ExportProgressDialog.html`, `document_export/` | `NUUTS-Export`, **second** (Phase 5) | Its 117 tests stay excluded and unrun until Phase 5 — an accepted, tracked blind spot, not an oversight. Its beads say `GDX_`; that prefix is superseded by `EXP_` and must be amended before Phase 1 runs. |
+| **Shared Python** | `nuuts_docx/` — in-tree now, holding `ooxml.py` + `package.py` | Relocated to `NUUTS-Shell` at Phase S | Already done in-tree, so the dependency graph is correct from today rather than at cutover. Format's Python imports Export's; without this package that would become a cross-repo dependency on day one. |
+| **The suite** | One repo, feature-partitioned by marker | One suite per feature repo, plus the shell's | `pnpm run test:regression` stays the single full-suite entry point throughout; the four feature scripts are documented subset selectors, not an amendment to `H13`. |
+| **Deployment** | One TEST target everyone shares and overwrites | One DEV target per feature; TEST becomes the integration target | Until Phase 3, two features in flight still collide on TEST. Under Option B, per-feature DEV targets are the *only* way to run anything in the new repo before cutover — which is why Phase 3 is on the critical path rather than being a nice-to-have. |
 
 ---
 
@@ -29,11 +179,11 @@ Marketplace add-ons would mean three installs, three OAuth consents and three Ap
 Configuration bumps per surface change.
 
 So "separate apps" cannot mean separate deployments. It means **separate sources, composed at deploy
-time into one script project** — which is exactly what the owner described, and exactly what
-`docs/suite-composition-deployment.md` Part B calls **model ③, split repo copied at deploy**.
+time into one script project** — `docs/suite-composition-deployment.md` Part B's **model ③, split
+repo copied at deploy**.
 
 ```
-NUUTS-Shell (this repo, renamed in role)          Feature repos — parallel development
+NUUTS-Shell                                       Feature repos — parallel development
   core src/  · WebApp shell · auth · GasLogger      NUUTS-ActionItem/gas/AIT_*.js
   registry · route table · menu registry            NUUTS-Format/gas/FMT_*.js
   manage-deployments.js · composer                  NUUTS-Export/gas/EXP_*.js
@@ -48,9 +198,9 @@ NUUTS-Shell (this repo, renamed in role)          Feature repos — parallel dev
 
 ---
 
-## 2. What carries over from the prior work, and what is new
+## 2. What carries over from the prior work
 
-**Carries over unchanged** (already designed, already beaded — re-use, do not re-derive):
+Already designed, already beaded — re-use, do not re-derive:
 
 | From | What |
 |---|---|
@@ -60,48 +210,47 @@ NUUTS-Shell (this repo, renamed in role)          Feature repos — parallel dev
 | §A.6 | **Function prefixes are a correctness requirement, not style** — GAS has one flat global namespace. The six *string-bound* name sites across four binding kinds (manifest `runFunction`, `addItem` callback, `setFunctionName`, `google.script.run.<name>`) are the real risk: each fails at runtime, for a user, and `clasp push` validates none of them |
 | §A.5 | Route table: each route a record with `action` · `gate` · `handler` · `owner`, replacing gate-by-statement-order |
 | `suite-composition.md` stages 1–7 | plugin contract + ADR · composer · namespace · route registry · menu registry · plugin registration · sub-app test surface |
-| ADR-0011 | NUTS/NUUTS naming and the single shared chip-URL namespace with `c=`-param dispatch — already suite-shaped, nothing to change |
+| ADR-0011 | NUUTS naming and the single shared chip-URL namespace with `c=`-param dispatch — already suite-shaped |
 
-**New in this plan** — the four things the prior work does not cover:
-
-1. **N features, not one sub-app.** The prior plan's subject is the exporter. Format and Action Item
-   are not mentioned. Every stage generalizes, but the beads name the exporter specifically.
-2. **The core/Action-Item cut, which is a genuinely new and harder cut.** The exporter was *measured*
-   independent (2026-08-27: zero references to `ACT-`, `AI-N`, `TrackerTable`, `actionRow`; one
-   inbound dependency, `GasLogger`). **No such measurement exists for Action Item versus core**,
-   because today they are the same thing — `SyncManager.js`, `TrackerTable.js`, the chip grammar and
-   `WebApp.js` are simultaneously "the shell" and "the Action Item feature". Deciding where that line
-   falls is this plan's central piece of work, and §3 makes it a measurement bead, not an estimate.
-3. **Per-feature DEV deploy targets** — see §4. This, not the repo boundary, is what actually
-   unblocks parallel development.
-4. **Per-feature test suites and regression entry points** — §5.
-
-**Resolves** `gts-ddhb` (stage 8 `module-decision`, `human`): the owner has now stated the model. §6
-D1 records it formally rather than leaving the bead open.
+**What this plan adds** that the prior work does not cover: N features rather than one sub-app; the
+core/Action-Item cut (§3); per-feature DEV targets (§4); per-feature test suites (§5); and the
+standards baseline every new repo is born with (§9).
 
 ---
 
 ## 3. The core/feature line
 
-Three features and a shell. What belongs in the shell is anything **two features would otherwise
-each need a copy of**:
+What belongs in the shell is anything **two features would otherwise each need a copy of**:
 
 | Layer | Contents |
 |---|---|
-| **Shell** (this repo) | `doGet`/`doPost` and the route table · auth gates and `_authorizeDocWrite` · `GasLogger` · `Version.js` and the stamper · `Util.js`/`Constants.js`/`GlobalId.js` · the registry · `AccessControl.js` · team/portal identity · the composer and deploy pipeline · `appsscript.json` core |
-| **Action Item** | `SyncManager.js` · `TrackerTable.js` · `AdminDocScan.js` · action token grammar · sidebar · the Actions sheet model |
+| **Shell** | `doGet`/`doPost` and the route table · auth gates and `_authorizeDocWrite` · `GasLogger` · `Version.js` and the stamper · `Util.js`/`Constants.js`/`GlobalId.js` · the registry · `AccessControl.js` · team/portal identity · the composer and deploy pipeline · `appsscript.json` core |
+| **Action Item** | `SyncManager.js` · `TrackerTable.js` · `AdminDocScan.js` · `ActionToken.js` · `ActionSnapshot.js` · `ArchiveManager.js` · `PortableText.js` · `SheetSetup.js` · `WriteGuard.js` · `VerifySync.js` · `TriggerManager.js` · `EditorAddonCard.js` · `WorkspaceAddonCard.js` · `MenuHandler.js` · action token grammar · sidebar · the Actions sheet model · **plus the 37 Action-Item definitions resident in `WebApp.js`** |
 | **Format** | `GcFormat.js` · `GcFormatRules.js` · `GcFormatDialog.html` · `static-portal/src/gcformat.html` |
 | **Export** | `Procedure-Exporter.js` · `ExportFolderMap.js` · `ExportProgressDialog.html` |
+| **Unclassified** | `TeamListing.js` · `TeamSync.js` · `TeamActionWrite.js` · `DocView.js` · `Admin.js` — measured bidirectional; **Phase 6 decides**, deliberately not guessed into a row |
 
-The Format and Export columns are already nearly clean cuts — Format is new code written under
-ADR-0030, and Export was measured. **Action Item is not**, and the honest statement is that the
-Action Item / shell line is currently unknown, not merely unwritten.
+**Measured, 2026-09-21 (`gts-lrss`, full detail in `nuuts-phase2-measurement.md`):**
 
-**So the first bead of Phase 2 is a measurement**, on the exact model of the exporter measurement
-that made the prior plan credible: for each candidate Action Item file, count inbound references
-from shell files and outbound references to shell symbols, and list every one that is genuinely
-bidirectional. Those bidirectional cases are the real work; everything else is a file move. **Do not
-plan the Action Item extraction before that number exists.**
+- **`WebApp.js` is not a thin route table.** Of its 91 top-level definitions, 37 are Action-Item
+  business logic — Actions-sheet row read/write/patch helpers, field constants, team-view rendering.
+  Files across the tree call directly into them (`_readTeamActions`, `_editActionRowCore`,
+  `_patchActionStatusCore`, `_findSheetActionsForDoc`, `_extractDocIdFromString`). **Phase 6 splits
+  this file.**
+- **The five unclassified files** do not do identity resolution (that is `AccessControl.js`, already
+  Shell) — they list, sync and edit Actions-sheet rows for a team, which is Action-Item behaviour.
+  Their classification is open.
+- **Bidirectional cases**, comment-stripped (in/out): `SyncManager.js` **37/97** — the largest and
+  most entangled, with shell files calling its *helper*-level functions (`isResolved`,
+  `syncDocument`, `getStatusDisplay`, `_readDocDataRow(s)`, `_walkFolderForTeam`) rather than one
+  entry point · `EditorAddonCard.js` 3/60 · `AdminDocScan.js` 4/30, mostly clean route-table
+  dispatch · `TrackerTable.js` 9/16 · `ActionSnapshot.js` 10/4.
+- Raw-text counts run far higher (e.g. `SyncManager.js` 86 inbound) because this codebase's comments
+  name the functions they cross-reference. **The comment-stripped figures are the real ones.**
+
+Format and Export are already nearly clean cuts — Format by construction under ADR-0030, Export by
+the 2026-08-27 measurement (zero references to `ACT-`, `AI-N`, `TrackerTable`, `actionRow`; one
+inbound dependency, `GasLogger`).
 
 ---
 
@@ -114,56 +263,55 @@ each other's build; the suite then runs against whichever landed last.
 The fix is **per-feature DEV targets**: a DEV script project per feature, deployed with the existing
 `manage-deployments.js --deploy-dev` path, composing shell + that one feature (+ any feature it
 genuinely depends on). A feature's own suite runs against its own DEV `/exec` URL; TEST becomes the
-integration target that the composed whole is promoted into.
+integration target the composed whole is promoted into.
 
 This also closes a documented methodology problem. Project `CLAUDE.md` §"Proven-to-fail vs.
-no-shared-context collision" (`gts-tz3j`, decided 2026-09-02) records that an `[IMP]` bead's
-close-time deploy to the single shared TEST target can make the pre-change build unreachable, so
-PROVEN-TO-FAIL has to be discharged by structural review instead of a live red run. That resolution
-explicitly names the untried alternative: *"still untried for this purpose: an isolated DEV target
-via `--deploy-dev`"*. Per-feature DEV targets make that alternative routine, and the structural-review
-substitute goes back to being the exception it was meant to be.
+no-shared-context collision" (`gts-tz3j`) records that an `[IMP]` bead's close-time deploy to the
+single shared TEST target can make the pre-change build unreachable, so PROVEN-TO-FAIL has to be
+discharged by structural review instead of a live red run. That resolution names the untried
+alternative — an isolated DEV target via `--deploy-dev`. Per-feature DEV targets make it routine,
+and the structural-review substitute goes back to being the exception it was meant to be.
 
-Cost is honest and small: one extra script project per feature, and `local.settings.json` grows a
-`devTargets` map. The composer already has to select which sub-apps contribute; a DEV target is that
-selection with a shorter list.
+Cost is small: one extra script project per feature, and `local.settings.json` grows a `devTargets`
+map. The composer already has to select which sub-apps contribute; a DEV target is that selection
+with a shorter list.
 
 ---
 
-## 5. Test-suite partition
+## 5. Test-suite partition — **built, Phase 0**
 
-**Markers** in `pyproject.toml`, orthogonal to the existing `no_live_session`/`live` tier markers —
-feature is *what*, tier is *how expensive*:
+**Markers** in `pyproject.toml`, orthogonal to the `no_live_session`/`live` tier markers — feature is
+*what*, tier is *how expensive*:
 
 | Marker | Meaning |
 |---|---|
 | `feature_format` | GC Format |
-| `feature_action` | Action Item sync — today's bulk of the suite |
-| `feature_export` | Document export — **not created in Phase 0.** The three export test files stay under the `doc_export_wip` exclusion until Phase 5 moves them; this marker and its two entry points are created there, with them (§6a) |
+| `feature_action` | Action Item sync — today's bulk of the suite, and the default stamp |
+| `feature_export` | **Not yet created.** Phase 5 creates it with the tests it selects (§6, D4) |
 | `ui` | drives a browser; excluded by default from every feature regression |
 
-Assignment is **total by construction**, on the model `H3` already uses for tiers: `tests/conftest.py`
-stamps `feature_action` on anything unmarked **that does not carry a named exclusion marker** (§6a),
-so a new file defaults into the largest existing suite
-rather than into nothing.
+Assignment is **total by construction**: `tests/conftest.py` stamps `feature_action` on anything
+unmarked **that does not carry a named exclusion marker** (its own `EXCLUSION_MARKERS` registry), so
+a new file defaults into the largest existing suite rather than into nothing. The invariant is:
+*every collected test either carries a feature marker, or carries a named exclusion marker with a
+tracking bead.*
 
-**Entry points:**
+**Entry points** (in `package.json`):
 
 ```
 test:regression:format      = -m "feature_format and not ui"
 test:regression:format-ui   = -m "feature_format and ui"
 test:regression:action      = -m "feature_action and not ui"
 test:regression:action-ui   = -m "feature_action and ui"
-test:regression             = the maintained non-ui suites, tier-gated exactly as today
+test:regression             = the composing parent, tier-gated exactly as today
 
-# created at Phase 5, with the tests they select (§6a):
+# created at Phase 5, with the tests they select:
 # test:regression:export    = -m "feature_export and not ui"
 # test:regression:export-ui = -m "feature_export and ui"
 ```
 
 `test:regression` stays the composing parent, so `H13`'s "one regression entry point" guarantee
 survives and the feature scripts are documented subset selectors rather than an amendment to it.
-`docs/atdd/harness-design.md` §9a's `H13` and `H1` rows get one sentence each recording this.
 
 **The UI-excluded note is derived, never hardcoded** — a `pytest_report_header` hook counts the
 `ui`-marked items the current `-m` expression deselected:
@@ -175,82 +323,62 @@ UI EXCLUDED: 4 feature_format ui test(s) not run. Run `pnpm run test:regression:
 A hardcoded banner keeps printing after the last UI test is deleted and says nothing when someone
 forgets to mark a new one.
 
-This phase moves no source. It is additive, reversible, and every existing test keeps running —
-which is why it goes first.
-
 ---
 
 ## 6. Decisions
 
-- **D1 — module model.** Adopt **③ split repo, copied at deploy** (the owner's stated shape), *with
-  its one real defect closed*: model ③ records nowhere which revision of a feature is live —
-  `?cmd=version` reports only the shell's number, and the deployed feature is whatever happened to
-  be in the sibling working tree. **Close it by stamping each contributing sub-app's git SHA and
-  dirty-flag into the deployment ledger and the `?cmd=version` payload**, as part of compose step
-  4.3. That is a few lines in the composer and the stamper, and it buys back the single property
-  model ② (pinned library dep) was preferred for. Model ② remains a one-function change to the
-  composer's read path if the two-repo edit loop later proves worse than the pinning discipline.
-  **DECIDED (owner, 2026-09-20): adopt ③ with the provenance stamp.** The stamp is approved on the
-  condition it integrates into each feature's deployment rather than being a separate step. Dirty
-  feature tree: **warn for `--deploy-test` and `--deploy-dev`, fail for `--deploy-prod`** — DEV is
-  explicitly included in the permitted set, since a per-feature DEV target exists precisely to run
-  uncommitted work and blocking it there would defeat the target's purpose.
-- **D2 — prefixes. DECIDED (owner, 2026-09-17): `FMT_` Format · `AIT_` Action Item Tracker ·
-  `EXP_` Exporter.** File prefixes match the function prefixes, so `build/` collisions are
-  impossible by inspection. **Consequence to action before Phase 1 runs:** `EXP_` supersedes the
-  previously-proposed `GDX_`, which is written into `gts-hcic`'s AC (81 functions, six string-bound
-  sites, and the `GDX_EXPORT_ROOT_FOLDER_ID` Script Property), `docs/suite-composition-deployment.md`
-  §A.6 and its Part B diagram. A one-word amendment while the bead is open; an expensive second
-  rename pass if it runs first.
-- **D3 — repo/shell naming. DECIDED (owner, 2026-09-17): yes** — the repo's *role* is renamed to the
-  shell in documentation, and `ADR-0011` is **amended** (not superseded) to record that
-  `GActionSheet` denotes the shell rather than the action tool once `AIT_` moves out. **Explicitly
-  not in that yes:** no git remote rename, no `scriptId` change, no `package.json` `name` change, no
-  published add-on rename. Blast radius if that ever changes: 312 occurrences of the string across
-  92 files, plus the `gts-` bead prefix, the GitHub remote and `.clasp.json`. Confirm this reading
-  if it was meant differently.
-- **D4 — Export re-entry. DECIDED (owner, 2026-09-17): deferred to Phase 5, as a general rule about
-  excluded test sets.** See §6a.
-- **D5 — Python packages. DECIDED (owner, 2026-09-20): approved** — `nuuts_docx/` is extracted as a
-  fourth, shell-owned home before either feature's Python moves. See §6b for the measured dependency
-  chain that forces it. ~~**Consequence of D7 = B:** the extraction is now *cross-repo* —
-  `nuuts_docx/` is created in the new `NUUTS-Shell` repo, not in this tree. The GC Format test plan's
-  stage 2 splits in two as a result: the POC split and `gcformat_spec/` rename stay in-tree and are
-  unblocked; the substrate move waits on Phase 0's repo existing.~~ **Superseded (owner,
-  2026-09-20):** `nuuts_docx/` is created **in-tree now**, holding `ooxml.py` + `package.py`, because
-  §6b's measurement turned out to have missed `ooxml.py` and archiving it would have broken the GC
-  Format plan's stage-2 seam assertion. Phase S relocates the directory rather than extracting it.
-  Stage 2 is no longer split and is not blocked on any NUUTS phase. See §6b.
-- **D6 — extraction order. DECIDED (owner, 2026-09-17): Format → Export → Action Item.** Format
-  first, as the feature whose contract is freshest and whose boundary was drawn under ADR-0030
-  rather than discovered. See §6c for what that costs and what it buys against the
-  measured-independence argument that previously put Export first.
-- **D7 — extraction strategy. DECIDED (owner, 2026-09-20): Option B — greenfield `NUUTS-Shell`,
-  reusing the existing GCP project.** This is against §6d's recommendation; §6d's analysis is left
-  standing unedited so the cost that was accepted stays visible rather than being quietly rewritten
-  as agreement. What the decision changes, and one thing it retires:
+All seven are settled. One line of rationale each; the analysis behind them, including the options
+rejected and the costs accepted, is in the archived history document.
 
-  **Changes (all reflected in §7):** Phases 0–3 become work in the *new* repo, with this tree frozen
-  except for bug fixes. §8's tag becomes a single whole-system `nuuts-baseline` rather than one per
-  feature. A cutover phase appears that Option A did not need. Per-feature DEV targets become the
-  *only* way to run anything until cutover, rather than an improvement on a working TEST target —
-  which raises Phase 3 from "parallelism enabler" to "critical path".
+- **D1 — module model.** **③ split repo, copied at deploy, with a provenance stamp.** Model ③ alone
+  records nowhere which revision of a feature is live, so each contributing sub-app's git SHA and
+  dirty flag are stamped into the deployment ledger and the `?cmd=version` payload as part of
+  compose step 4.3, integrated into each feature's deployment rather than as a separate step.
+  Dirty feature tree: **warn** for `--deploy-test` and `--deploy-dev`, **fail** for `--deploy-prod`
+  — DEV is deliberately permitted, since a per-feature DEV target exists precisely to run
+  uncommitted work. Model ② (pinned library dep) remains a one-function change to the composer's
+  read path if the two-repo edit loop proves worse than the pinning discipline.
+- **D2 — prefixes.** **`FMT_` Format · `AIT_` Action Item Tracker · `EXP_` Exporter.** File prefixes
+  match function prefixes, so `build/` collisions are impossible by inspection. **Action before
+  Phase 1 runs:** `EXP_` supersedes `GDX_`, which is written into `gts-hcic`'s AC (81 functions, six
+  string-bound sites, the `GDX_EXPORT_ROOT_FOLDER_ID` Script Property),
+  `docs/suite-composition-deployment.md` §A.6 and its Part B diagram.
+- **D3 — repo/shell naming.** The repo's *role* is renamed to the shell in documentation, and
+  `ADR-0011` is **amended** (not superseded) to record that `GActionSheet` denotes the shell rather
+  than the action tool once `AIT_` moves out. **Not included:** no git remote rename, no `scriptId`
+  change, no `package.json` `name` change, no published add-on rename. (Blast radius if that ever
+  changes: 312 occurrences across 92 files, plus the `gts-` bead prefix, the GitHub remote and
+  `.clasp.json`.)
+- **D4 — excluded test sets, stated as a general rule:** *an excluded test set stays excluded until
+  the plan that refactors its subject actually refactors it. The tests belong where they end up; the
+  exclusion question is readdressed there, and nowhere earlier.* Classifying a file into a feature
+  suite is a claim about where it lands, and for an unextracted feature that claim is a guess that
+  creates a second source of truth to keep in agreement for no benefit. So `doc_export_wip` is
+  untouched, and Phase 5 owns all of it: baseline run, classification, entry points, marker
+  retirement.
+- **D5 — Python packages.** `nuuts_docx/` exists **in-tree now**, holding `document_format/ooxml.py`
+  and `document_export/package.py`, as a shell-owned home for the shared OOXML substrate. Phase S
+  relocates the directory into `NUUTS-Shell`; it is a move, not an extraction. **Scope bound,
+  deliberate:** `acquire.py` and `tests/helpers/download.py` stay put — moving them is a Phase 4/5
+  concern and would drag the `scn.session`/playwright chain along.
+- **D6 — extraction order.** **Format → Export → Action Item.** Format's boundary was designed under
+  ADR-0030 rather than discovered, it is the feature under active development (so its drift window
+  most needs to be short), and Export is the only feature with a dormant suite of unknown greenness
+  — making Export first would couple "does the composer work?" to "were these tests already
+  broken?".
+- **D7 — extraction strategy.** **Option B — greenfield `NUUTS-Shell`, reusing the existing GCP
+  project.** Phases 0–3 become work in the new repo; a cutover phase (C) appears that growing the
+  shell in place would not have needed; per-feature DEV targets become the *only* way to run
+  anything until cutover, which raises Phase 3 from "parallelism enabler" to "critical path".
+  **The unverified assertion:** reusing the existing GCP project is believed to preserve the OAuth
+  consent screen, client and granted scopes, changing only which script project the Marketplace
+  listing's deployment points at. The spike that would have established this (`gts-cxgk`) was
+  rejected 2026-09-20; the risk is carried unmitigated to Phase C and D7 has no reopen trigger.
 
-  **Retired, partially:** §6d's table lists "new add-on install and re-consent" as a B cost. Reusing
-  the existing GCP project retires most of it — binding the new script project to the same standard
-  GCP project preserves the OAuth consent screen, OAuth client and API enablement, so the scopes users
-  have already granted are unchanged. What still changes is the script project that the Marketplace
-  listing's deployment points at. **This is asserted, not verified**, and it is the one thing that
-  could make B materially more expensive than it looks — so Phase 0 carries a spike to establish the
-  listing-update path end to end before anything depends on it (`gts-cxgk`). The owner's note that
-  "we will need to update the project info in GCP when we have it" is the same item from the other
-  side.
+### 6a. The export-test debt, concretely
 
-### 6a. Context for D4 — Export's re-entry into the suite
-
-**What is excluded today.** Three files, 117 tests, isolated both physically (`tests/doc_export_wip/`,
-`--ignore`d) and by marker (`doc_export_wip`) — belt and suspenders, by `gts-oi33`'s design (closed
-2026-09-05).
+What `doc_export_wip` currently holds — three files, 117 tests, isolated both physically
+(`tests/doc_export_wip/`, `--ignore`d) and by marker:
 
 | File | Tests | Median cost per run | Tier |
 |---|---|---|---|
@@ -258,50 +386,14 @@ which is why it goes first.
 | `test_export_dialog.py` | 5 | **220s** | live |
 | `test_document_export_harness.py` | 90 | **~60s** | offline but `slow` — spawns a CLI subprocess per test |
 
-≈ **11 minutes** per full export run. (Medians over the per-run totals in
-`test-results/duration-log.jsonl`.)
+≈ **11 minutes** per full export run. Nothing has run them since 2026-09-05, so their greenness is
+unknown. That is real debt; it is just not debt anyone can act on before the extraction that owns
+it. **The baseline run is separable from the extraction** and can be taken as a standalone `[INF]`
+at any point if the wait is judged too long — only the *classification* has to wait.
 
-**Why it was excluded**, in `gts-oi33`'s own words: export is "active WIP tracked toward a
-sub-app/sub-project factor-out (`gts-6zed`/`gts-hcic`/`gts-odpk`)" and should not "block or noise up
-the standard regression cycle … while the feature and its eventual repo split are in flight."
+### 6b. Why the shared Python package exists
 
-**DECIDED (owner, 2026-09-17), as a general rule and not only for export:**
-
-> **An excluded test set stays excluded until the plan that refactors its subject actually
-> refactors it. The tests belong where they end up; the exclusion question is readdressed there,
-> and nowhere earlier.**
-
-So `doc_export_wip` is left exactly as it is. Phase 0 does **not** classify the three files, does
-**not** create `test:regression:export`/`:export-ui`, and does **not** retire the marker. All of
-that happens inside Phase 5, as part of moving the tests to their home — at which point "should
-these run in the suite?" is a question about a suite that exists, an owner who exists, and a
-baseline someone is about to establish anyway.
-
-**Why this is the better rule** (recorded because my earlier recommendation was the opposite):
-classifying a file into a feature suite is a claim about where it lands, and for an unextracted
-feature that claim is a guess. Making it early creates a second source of truth about the partition
-— one in the markers, one in the plan — that has to be kept in agreement across every intervening
-phase for no benefit, since nothing runs the suite in the meantime. Deferring costs one clause at
-Phase 4 and removes the drift surface entirely.
-
-**Consequence for §5's total-by-construction rule** — this is the part that has to be built
-correctly, or the rule quietly breaks: `tests/conftest.py`'s default stamp must **skip any item
-carrying a named exclusion marker**, rather than sweeping it into `feature_action`. The invariant is
-restated as: *every collected test either carries a feature marker, or carries a named exclusion
-marker with a tracking bead.* An excluded file that silently reads as `feature_action` would be the
-exact mislabelling this decision exists to avoid.
-
-**The baseline question is deferred with the tests, not answered now.** Whether the 117 excluded
-tests are still green (nothing has run them since 2026-09-05) is Phase 5's first measurement, not
-Phase 0's. It is real debt of unknown size; it is just not debt anyone can act on before the
-extraction that owns it. Note that D6 moves Export from second to third position overall, so this
-debt now sits unmeasured for one phase longer — the rule that defers it is unchanged, the wait is
-not. If that wait is judged too long, the baseline run is separable from the extraction and can be
-taken as a standalone `[INF]` at any point; it is only the *classification* that has to wait.
-
-### 6b. Context for D5 — where the Python packages live
-
-**The decisive fact is that the dependency chain already runs the wrong way.** Measured 2026-09-17:
+The dependency chain already ran the wrong way (measured 2026-09-17, corrected 2026-09-20):
 
 ```
 document_format/  ──imports──>  document_export/
@@ -311,134 +403,25 @@ document_format/  ──imports──>  document_export/
 
 document_export/acquire.py ──imports──> tests/helpers/download.py
                                           -> scn.session.resolve_auth_file
-                                          -> tests/helpers/auth_probe
-                                          -> playwright (lazy)
+                                          -> tests/helpers/auth_probe -> playwright (lazy)
 ```
 
-So **Format's Python depends on Export's Python, which depends on the Action-Item test harness.** The
-GC Format test plan's journey inherits both, because it verifies through
-`document_export/acquire.py:acquire_docx_by_id`.
+**Format's Python depends on Export's Python, which depends on the Action-Item test harness.** Moving
+each package with its feature would create exactly the cross-repo dependency this plan exists to
+avoid. `nuuts_docx/` is the fourth home that breaks it: after the extraction each feature's Python
+depends only on the shell, the same shape as its GAS source — one rule, not two.
 
-Moving each package with its feature would therefore create exactly the cross-repo dependency this
-plan exists to avoid: `NUUTS-Format` depending on `NUUTS-Export` depending on `NUUTS-Shell`'s test
-helpers.
+`ooxml.py` belongs there despite carrying zero GC rule logic: it is imported by six oracle-side
+modules (`styles`, `classify`, `geometry`, `strip`, `lists`, `frontmatter`) and itself imports `NS`
+from `document_export.package`. The original measurement traced only *cross-package* imports and so
+could not see it.
 
-**Recommendation — a fourth home, extracted before either feature's Python moves.** The shared
-substrate is small and is infrastructure neither feature owns:
+**Reverse direction, measured 2026-09-21 (`gts-lrss`): nothing.** `document_export/`'s package code
+imports no `scn.*` and touches no `ScenarioSession` member outside the documented
+`acquire.py` → `download.py` → `resolve_auth_file` chain. (The three `ScenarioSession` members
+`.doc_id`, `._post_route`, `.sheet_id` are a property of the export *test files*, not the package.)
 
-| Moves to a shell-owned package (`nuuts_docx/`) | Stays with its feature |
-|---|---|
-| `document_export/package.py` — `DocxPackage`, `PackageError`, `NS` (the OOXML reader both use) | `document_export/` — `schema.py`, `build.py`, `structure.py`, `revisions.py`, `comments.py`, `images.py`, `cli.py` → **Export** |
-| **`document_format/ooxml.py`** — `wtag`, `rattr`, `FragmentNotFound`, `replace_element`, `for_each_element`, `remove_elements`. **Added 2026-09-20; see below.** | `gcformat_spec/` (post-split, see the GC Format test plan §5) → **Format** |
-| `document_export/acquire.py` + `tests/helpers/download.py` — the authenticated Drive→`.docx` downloader. **Deferred — not moved in stage 2** (see below). | |
-
-**Missing row, found 2026-09-20: `document_format/ooxml.py`.** The measurement above traced
-**cross-package** imports and therefore could not see an **intra-package** one. `ooxml.py` carries
-zero GC rule logic and is imported by six oracle-side modules (`styles`, `classify`, `geometry`,
-`strip`, `lists`, `frontmatter`), and it imports `NS` from `document_export.package`. It is
-substrate, in exactly the sense this section defines — the GC Format plan's §5 had assigned it to
-the archive half, which would have made that plan's stage-2 seam assertion unsatisfiable.
-
-**Owner decision 2026-09-20 — `nuuts_docx/` is created IN-TREE NOW**, not at Phase S. It holds
-`ooxml.py` and `package.py`. This supersedes D5's "Consequence of D7 = B" clause below: the
-substrate extraction is no longer cross-repo and no longer waits on the shell repo. **Phase S's
-job becomes `git mv nuuts_docx/` into `NUUTS-Shell`** — a relocation, not an extraction — and the
-dependency graph is correct from day one instead of at cutover.
-
-**Scope bound, deliberate:** only `ooxml.py` and `package.py` move now. `acquire.py` +
-`tests/helpers/download.py` stay put — their move is about cross-repo dependency direction (a
-Phase 4/5 concern) and would drag the `scn.session`/playwright chain along with it. It is not
-needed to make the stage-2 seam hold.
-
-After that extraction each feature's Python depends only on the shell, which is the same shape as its
-GAS source — one rule, not two.
-
-**Sequencing:** this extraction belongs in the GC Format test plan's stage 2 (the POC split), because
-that stage is already moving `document_format/`'s two halves apart and is the only cheap moment to
-do it. It is a prerequisite of Phase 4, not of Phase 0.
-
-*Not yet measured, and needed before Phase 5:* the reverse direction — what `document_export/` still
-reaches into `scn/` for beyond `download.py`. The prior plan measured the test files (three members
-of `ScenarioSession`: `.doc_id`, `._post_route`, `.sheet_id`) but not the package. Same measurement
-shape as §3's Action Item count; fold it into that bead.
-
-Note that D6 makes `nuuts_docx/` a **hard prerequisite of the first extraction**, not of the second.
-Format's Python reaches into Export's (`transform.py`/`ooxml.py` → `document_export.package`,
-`cli.py` → `document_export.acquire`), so moving Format first without the shared substrate already
-extracted would create the cross-repo dependency `NUUTS-Format → NUUTS-Export` on day one. The
-sequencing does not actually change — the extraction was already scheduled into the GC Format test
-plan's stage 2, which precedes that plan's green suite and therefore precedes Phase 4 either way —
-but it is now load-bearing rather than merely convenient, and stage 2 slipping blocks the first
-extraction rather than the second.
-
-### 6c. Context for D6 — why Format goes first
-
-The previous ordering (Export → Format → Action Item) rested on one argument: Export is the feature
-someone actually *measured* independent (2026-08-27 — zero references to `ACT-`, `AI-N`,
-`TrackerTable`, `actionRow`; one inbound dependency, `GasLogger`), and it is beaded end to end. That
-argument is still true. What it does not account for:
-
-- **Format's boundary was designed, not discovered.** It is new code written under ADR-0030, in
-  files that have never been anything but Format (`GcFormat.js`, `GcFormatRules.js`,
-  `GcFormatDialog.html`, `static-portal/src/gcformat.html`). Export's independence is a measurement
-  of a boundary that emerged; Format's is a property of how it was built. A clean cut by
-  construction is a better first exercise of the composer than a clean cut by audit, because when
-  something breaks, the mechanism is the only suspect.
-- **Format is the feature under active development.** It is where the next several sessions' work
-  lands regardless, so the port-forward window (§8) — the interval between tagging and the extracted
-  repo becoming sole owner — is the one that most needs to be short. Extracting the actively-developed
-  feature first means the drift it accumulates is measured in days; extracting it last means it
-  accumulates across every intervening phase.
-- **Export is the only feature with a dormant suite.** 117 tests, unrun since 2026-09-05, of unknown
-  greenness (§6a). Making it the first extraction couples "does the composer work?" to "were these
-  tests already broken?" — two unknowns resolved in one step, which is exactly the shape that makes
-  a first attempt hard to read.
-
-**What this costs, stated plainly.** Phase 4 now depends on the GC Format test plan reaching stage 6
-(hardening `[TST]` beads green), which is six stages of that plan plus an owner review gate.
-Export's beads, by contrast, are ready now. So D6 trades *time to first extraction* for *quality of
-first extraction*. If the shell mechanism (Phases 1–3) lands well before the Format suite does, the
-correct response is to run Phase 5 (Export) in parallel rather than to idle — the two phases share
-only Phase 3's DEV targets, and per-feature DEV targets exist precisely so two extractions can be in
-flight at once. D6 fixes the order in which features are *proven*, not an embargo on starting the
-next one.
-
-### 6d. Context for D7 — grow the shell, or build a new one
-
-**Option A — grow the shell in place.** Build the composer, registry, route table and per-feature DEV
-targets inside this repo (Phases 0–3), then lift each feature's files out to its own repo one at a
-time (Phases 4–6). `GActionSheet` *becomes* NUUTS-Shell by subtraction.
-
-**Option B — greenfield.** Create `NUUTS-Shell` as a new repo and script project, populate it from
-this one as each feature migrates, and cut over when it is deployable.
-
-| | A — grow in place | B — greenfield |
-|---|---|---|
-| Suite coverage during the work | The existing suite runs against the tree the whole time | The new tree has no suite until one is ported; the old suite tests the system being abandoned |
-| Reversibility | Every phase is a normal change, revertable individually | Reversible only by abandoning the new repo |
-| Port-forward window | Per feature, days-to-weeks, bounded by that feature's own extraction | Whole-system, open until cutover — every change to the old tree in that window is a candidate port |
-| Deployment identity | `scriptId`, `/exec` URL, add-on install and OAuth consents unchanged throughout | New script project means a new add-on install and re-consent, or a migration of the published listing |
-| Legacy accretion | Whatever is wrong with the shell today is inherited | Genuine chance to not carry it |
-| Add-on continuity | Never broken | Broken until cutover, or maintained twice |
-
-**Recommendation: A.** The decisive factor is not code cleanliness, it is that B's port-forward window
-is whole-system and open-ended on a project with active development on the very feature being
-extracted. B pays that cost to buy a clean slate the shell does not obviously need — the shell's
-contents (§3) are `GasLogger`, auth gates, the route table, `Version.js` and the composer, most of
-which Phases 1–3 are rewriting anyway. B also forfeits the add-on install identity, which ADR-0030
-and ADR-0007 spent real design effort on.
-
-**What B is right about, and what is adopted from it regardless:** that there is an interval in which
-work lands in the old structure and has to be carried into the new one, and that this interval needs
-a mechanism rather than good intentions. §8 makes that mechanism explicit and mandatory in **both**
-options — the difference is only its scope (per-feature in A, whole-system in B) and its length.
-
-**If B is chosen instead**, the changes to this plan are bounded and worth stating: Phases 0–3 become
-work in the *new* repo with the old tree frozen except for bug fixes; §8's tag is a single
-whole-system `nuuts-baseline` rather than one per feature; the cutover needs its own phase covering
-the Marketplace listing, OAuth consent and Application Configuration migration, which Option A does
-not need at all; and the per-feature DEV targets of Phase 3 become the *only* way to run anything at
-all until cutover, rather than an improvement over a working TEST target.
+Because D6 puts Format first, `nuuts_docx/` is a **hard prerequisite of the first extraction**.
 
 ---
 
@@ -446,93 +429,82 @@ all until cutover, rather than an improvement over a working TEST target.
 
 Beads marked *(exists)* are `suite-composition.md`'s, re-used and generalized rather than re-filed.
 
-**Cross-plan execution order (owner-decided 2026-09-20): GC Format finishes before Phase S.** The
-authoritative table is `gcformat-test-plan.md` §0. In short: **Phase 0 runs first** (it is additive,
-moves no source, and that plan's stage 1 needs its markers), **`gts-cxgk` runs in parallel starting
-now** (an unfavourable answer reopens D7, which must happen before the shell repo exists), and
-**Phase S waits** until GC Format's stages and in-flight `[IMP]` beads are done — because the freeze
-this phase imposes turns any unfinished Format work into port-forward drift.
-
-**Restructured for D7 = Option B (2026-09-20).** Two phases are added at the ends and the middle
-phases change repo, not content. Phase **S** stands up the new repo and script project before
-anything else can land in it; Phase **C** is the cutover Option A would not have needed. Phases 1–3
-are now work in `NUUTS-Shell`, not here, and **this tree is frozen except for bug fixes** for their
-duration — which is what makes §8's port-forward window whole-system and open-ended rather than
-per-feature and short. Phase 0 is the exception: the suite partition is additive, touches no source,
-and is cheapest done here where the suite already runs.
-
 | # | Phase | Work | Depends on |
 |---|---|---|---|
-| **S** | **Shell standup.** Create the `NUUTS-Shell` repo and a new Apps Script project bound to the **existing** GCP project (D7). Port the shell's file set (§3, Shell row) and the deploy pipeline. Establish that the new project deploys and serves `?cmd=version`. **Carries `gts-cxgk`** — the Marketplace-listing/OAuth-continuity spike, which must return before the cutover phase is planned, though it does not block the rest of standup. | 1× `[INF]` (repo + script project), 1× `[IMP]` (shell port), `gts-cxgk` | — |
-| **0** | **Suite partition.** §5: the `feature_format`/`feature_action`/`ui` markers, the total-by-construction stamp *with its exclusion-marker skip* (§6a), four scripts, the derived UI-excluded header, the `H13`/`H1` note in harness-design §9a. `doc_export_wip` is left untouched. No source moves. | 1× `[INF]`, 1× `[TST]` (the header's own test: assert the count is derived, with a deselected UI test present and absent; plus the stamp's exclusion skip) | — |
-| **1** | **Mechanism** — `suite-composition.md` stages 1–5, generalized from "the exporter" to "a feature": plugin contract + ADR-0030-adjacent ADR *(gts-an8x, gts-3gw1)*, composer + assertions *(gts-qeis, gts-unhl)*, namespace *(gts-9omu, gts-hcic — **amend `GDX_`→`EXP_` before it runs**, D2)*, route registry *(gts-68vz, gts-8v8w — currently re-homed to `review-260910.md`, check before claiming)*, menu registry *(gts-oddb, gts-sa9w)*. Amend each bead's wording from exporter-specific to feature-generic. | 1× `[INF]` amendment pass + the existing beads | 0 |
-| **2** | **The Action Item / shell measurement** (§3). Reference counts in both directions for every candidate file; the bidirectional list is the extraction's real scope. **No extraction is planned before this lands.** | 1× `[INF]` | 1 |
+| **S** | **Shell standup.** Create the `NUUTS-Shell` repo and a new Apps Script project bound to the **existing** GCP project (D7). Port the shell file set (§3) and the deploy pipeline. Relocate `nuuts_docx/`. Establish that the new project deploys and serves `?cmd=version`. First deliverable is the `nuuts-baseline` tag and the drift script (§8). | 1× `[INF]` *(gts-4fyu)*, 1× `[IMP]` *(gts-3hwr)* | — |
+| **0** | **Suite partition.** §5 in full. No source moves. **Done.** | `gts-x16f`, `gts-pamd` | — |
+| **1** | **Mechanism** — `suite-composition.md` stages 1–5, generalized from "the exporter" to "a feature": plugin contract + ADR *(gts-an8x, gts-3gw1)*, composer + assertions *(gts-qeis, gts-unhl)*, namespace *(gts-9omu, gts-hcic — **amend `GDX_`→`EXP_` before it runs**, D2)*, route registry *(gts-8v8w, gts-68vz — done)*, menu registry *(gts-oddb, gts-sa9w)*. Amend each bead's wording from exporter-specific to feature-generic. | 1× `[INF]` amendment pass + the existing beads | 0 |
+| **2** | **Action Item / shell measurement** (§3). **Done** — `gts-lrss`, `nuuts-phase2-measurement.md`. | — | 1 |
 | **3** | **Provenance + per-feature DEV targets** (§4, D1). Sub-app SHA in the ledger and `?cmd=version`; `devTargets` in `local.settings.json`; composer learns a feature subset. Deliverable: two features deployable to two DEV targets at once. | 1× `[IMP]`, 1× `[TST]` | 1 |
-| **4** | **Feature #1 — Format** (D6, §6c). Register Format as a sub-app, stand up its DEV target, then move `GcFormat.js`/`GcFormatRules.js`/`GcFormatDialog.html`/`static-portal/src/gcformat.html` + `gcformat_spec/` to `NUUTS-Format`. This is the phase that proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs, not Format bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite runs green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
-| **5** | **Feature #2 — Export.** Register as a sub-app *(gts-6zed, gts-lxfg)*, sub-app test surface *(gts-8xef, gts-tygg)*, then move to its own repo. **Owns the whole export-test question** (§6a): establish the green/red baseline of the 117 excluded tests, classify them `feature_export`, create the two entry points, retire `doc_export_wip`. First step, before any of that, is the baseline run — the extraction's scope is not known until it is. May run in parallel with Phase 4 once Phase 3 lands (§6c); its beads are ready and its only shared dependency is the DEV-target mechanism. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
-| **6** | **Feature #3 — Action Item.** Scope set by Phase 2's measurement. Last, and largest — and the one where §8's port-forward window is longest, because the residue left in the shell after the other two moves *is* this feature. Under Option B there is no separate `nuuts-baseline-action` tag; the single whole-system `nuuts-baseline` covers it (§8). | TBD by Phase 2 | 2, 4, 5 |
-| **C** | **Cutover.** Option A does not have this phase. Point the Marketplace listing at the new script project's deployment per `gts-cxgk`'s verified procedure; migrate Application Configuration; confirm existing installs and granted scopes survive (or execute whatever re-consent path the spike established). Discharge §8's port-forward drift list against the frozen tree, retire the old script project's TEST/PROD deployments, and archive this repo. **Gate: the drift list is empty or every entry is explicitly dispositioned** — an undischarged entry at cutover is work silently lost. | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6, `gts-cxgk` |
+| **4** | **Feature #1 — Format** (D6). Register Format as a sub-app, stand up its DEV target, then move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
+| **5** | **Feature #2 — Export.** Register as a sub-app *(gts-6zed, gts-lxfg)*, sub-app test surface *(gts-8xef, gts-tygg)*, then move to its own repo. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
+| **6** | **Feature #3 — Action Item.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
+| **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. **Gate: the drift list is empty or every entry is explicitly dispositioned.** | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
 
-**Ordering rationale** (beyond `suite-composition.md`'s own, which still holds):
+**The standards baseline (§9) applies at every step above that creates a repo** — Phase S, and each
+of Phase 4/5/6's "register X as a sub-app" `[INF]` bead. Run §9.5's conformance checklist as part of
+that bead, not as a follow-on.
+
+**Ordering rationale:**
 
 - **Suites before source.** A feature suite that does not exist cannot protect the code move that
-  creates the feature. Phase 0 is cheap, additive and reversible; nothing after it is.
-- **Measure before planning the hard cut.** The exporter extraction is credible because someone
-  counted. The Action Item cut has no equivalent number, so Phase 2 produces one before Phase 6 is
-  planned at all.
-- **Cleanest boundary first, most entangled last.** Format (boundary designed under ADR-0030) →
-  Export (boundary measured independent) → Action Item (boundary unknown until Phase 2). Each move
-  proves the mechanism on a smaller problem than the next; the full argument for Format over Export
-  at the head of that list, and what it costs, is §6c.
-- **Extract the actively-developed feature early.** The port-forward window (§8) is only expensive
-  for a feature that is still being changed. Format is that feature now; Action Item's window is
-  unavoidably long, which is a further reason not to also carry Format's.
+  creates the feature. Phase 0 was cheap, additive and reversible; nothing after it is.
+- **Measure before planning the hard cut.** Phase 2 produced the number before Phase 6 was planned
+  at all — and the number came in larger than the plan assumed, which is the point.
+- **Cleanest boundary first, most entangled last.** Format (designed) → Export (measured) → Action
+  Item (known only since Phase 2).
+- **Extract the actively-developed feature early.** The port-forward window is only expensive for a
+  feature still being changed. Format is that feature now.
 - **DEV targets early.** Phase 3 sits before the repo moves because it is what makes Phases 4–6
-  parallelizable — and because it retires a standing methodology compromise (§4).
+  parallelizable, and because it retires a standing methodology compromise (§4).
 
-**Parallelism.** 0 → 1 → 3 is the critical path; 2 can run any time after 1 and is pure measurement.
-Phases 4 and 5 are independent of each other after 3 (separate DEV targets, disjoint file sets,
-disjoint suites) — D6 orders which one's completion is treated as the mechanism's proof, not which
-one may be started. Phase 6 waits for both, because its scope is defined by what is left.
+**Parallelism.** S → 1 → 3 is the critical path. Phases 4 and 5 are independent of each other after
+3 — separate DEV targets, disjoint file sets, disjoint suites. D6 orders which one's completion is
+treated as the mechanism's *proof*, not which one may be *started*. Phase 6 waits for both, because
+its scope is defined by what is left.
 
 ---
 
-## 8. Baseline tags and the port-forward window
+## 8. Baseline tag and the port-forward window
 
 **The problem.** Between the moment a feature's extraction starts and the moment its new repo is the
 sole owner of that code, work continues in this tree. Anything landing in the old location during
-that window is silently lost at cutover unless something enumerates it. **D7 = Option B (2026-09-20) makes this section load-bearing rather than prudent**: the window is
-now whole-system and open until Phase C, so the drift list is the only thing standing between "work
-done during the migration" and "work lost at cutover".
+that window is silently lost at cutover unless something enumerates it. Under Option B the window is
+whole-system and open until Phase C, so the drift list is the only thing standing between "work done
+during the migration" and "work lost at cutover".
 
-**The tag.** At the first commit of Phase S, one annotated whole-system tag:
+**This tree is NOT frozen.** Format work continues here, which is the deliberate trade: the tree
+keeps moving, and in exchange the drift mechanism below is load-bearing from the moment Phase S
+tagged, not prudent housekeeping for later.
+
+**The tag** — one annotated whole-system tag, created at the first commit of Phase S (done):
 
 ```bash
 git tag -a nuuts-baseline -m "NUUTS migration baseline — everything at or before this commit ships \
 in the initial NUUTS-Shell import; anything after is port-forward."
 ```
 
-One tag, not one per feature: under Option B every feature's window opens at the same moment (the
-shell standup) and closes at the same moment (cutover), so per-feature baselines would all carry the
-same commit. The tag is Phase S's `[INF]` bead's first deliverable, not an afterthought at cutover.
+One tag, not one per feature: every feature's window opens at the shell standup and closes at
+cutover, so per-feature baselines would all carry the same commit.
 
-**The drift list is derived, never hand-maintained** — the same rule §5 applies to the UI-excluded
-header, for the same reason: a hand-kept list of "things to port" is wrong the first time someone
-forgets to append to it, and says nothing when a file is added that nobody thought of.
+> **Known coverage gap (recorded on `gts-4fyu`):** the tag points at commit `9538ca5`. At tag time
+> this tree had ~77 modified/untracked paths uncommitted on `test-framework-upgrade`; none of that
+> work is covered by `nuuts-baseline` and untracked files never appear in
+> `git diff nuuts-baseline..HEAD` at all. Account for it explicitly at Phase C rather than trusting
+> the diff to be complete.
+
+**The drift list is derived, never hand-maintained** — a hand-kept list of "things to port" is wrong
+the first time someone forgets to append to it, and says nothing when a file is added that nobody
+thought of.
 
 ```bash
-# Every change to the feature's files since the baseline:
-git diff --name-status nuuts-baseline..HEAD -- \
-  src/GcFormat.js src/GcFormatRules.js src/GcFormatDialog.html \
-  static-portal/src/gcformat.html gcformat_spec/ tests/test_gc_*.py
+scripts/port-forward-drift.js <feature>
 ```
 
-The path list is not free-form: it is **the feature's file set as the composer already declares it**
-(§2, the sub-app's source manifest), plus its test files as the feature marker already selects them
-(§5). If the composer and the drift check disagree about what belongs to a feature, that is a defect
-in the composer's manifest, and it is better to find it here than at compose time. Wire the check as
-a script — `scripts/port-forward-drift.js <feature>` — reading the same manifest the composer reads,
-so there is one definition of a feature's extent, not two.
+The path list is not free-form: it is **the feature's file set as the manifest declares it**
+(`nuuts-manifest.json`), plus its test files as the feature marker selects them (§5). If the
+composer and the drift check disagree about what belongs to a feature, that is a defect in the
+manifest — better found here than at compose time. One definition of a feature's extent, not two.
 
 **Cutover gate.** A feature's extraction is not done until the drift diff is **empty or fully
 dispositioned**. Every entry gets one of three dispositions, recorded in the extraction bead's
@@ -546,27 +518,178 @@ closing comment:
 
 An undispositioned entry blocks the gate. "Looks like nothing important" is not a disposition.
 
-**Shortening the window is worth more than managing it.** Two practices, in preference order:
-
-1. **Freeze the feature's files in this tree** once its extraction bead is claimed — new work on that
-   feature goes to the new repo from day one, and the drift diff stays empty by construction. This is
-   the cheapest outcome and should be the default for Format and Export.
-2. Where a freeze is not practical (Action Item, whose files are also the shell's until Phase 2's
-   measurement says otherwise), run the drift check at **every** session close during the window, not
-   only at cutover, so the port-forward list is reviewed while the change is still fresh in someone's
-   memory rather than reconstructed from a diff months later.
+**Shortening the window beats managing it.** Where a feature's files *can* be frozen in this tree
+once its extraction bead is claimed, freeze them — new work goes to the new repo from day one and
+the drift diff stays empty by construction. Where that is not practical (Format now; Action Item
+throughout), run the drift check at **every session close** during the window, so the list is
+reviewed while the change is fresh rather than reconstructed from a diff months later.
 
 **A tag is not a branch.** The old tree keeps moving and keeps deploying; the tag only fixes the
 point the diff is taken from. Nothing here freezes `master` or interrupts the TEST/PROD cycle.
 
 ---
 
-## 9. Housekeeping
+## 9. Standards baseline — precondition for every NUUTS repo
 
-- `knowledge-base/staging/suite-composition.md` becomes a **child** of this plan rather than a
-  sibling: add a banner pointing here, and amend its stage-8 `module-decision` bead (`gts-ddhb`) to
-  record D1 instead of re-asking the question.
-- `docs/suite-composition-deployment.md` is a DRAFT with drift checkpoints already wired as bead AC
-  lines. Its Part B (three module models) becomes *history* once D1 is recorded — keep the section,
-  mark the choice.
+Every NUUTS repo satisfies this **at creation**, so Phases 4–6 inherit it rather than each
+re-deriving or re-litigating it. Applied retroactively to `NUUTS-Shell`, whose conformance record is
+§9.2.
+
+### 9.0 Authority order
+
+**`$DEVSTANDARD` (`/mnt/c/dev/DevStandard`) and `GAS-Core` are authoritative.** They define the
+standard. **`GActionSheet` is illustrative, not authoritative** — it is the reference
+*implementation*, useful for copying a working mechanism's actual shape (a config file, a hook
+wiring, a script name), but its current state is not proof that something *is* the standard. Where
+GActionSheet diverges, **the standard wins for every new repo**: a compromise that exists here
+because retrofitting it out was expensive does not transfer to a greenfield repo.
+
+### 9.1 The checklist
+
+A future agent standing up (or auditing) a NUUTS repo executes this list and names the concrete
+artifact for each item — not a paragraph of prose, a file that exists or a decision that is
+recorded.
+
+| # | Item | Concrete artifact | Authority |
+|---|---|---|---|
+| 1 | Deploy pipeline | `gas-deploy` + `gas-static` pinned in `package.json`; `manage-deployments.js` as this repo's configuration of them; `deploy:test`/`deploy:prod`/`push`/`verify*` scripts; `?cmd=version` deploy-verification wired | GAS-Core `packages/gas-deploy` + `packages/gas-static` READMEs |
+| 2 | Never call `clasp` directly | Every deploy path routes through `gas-deploy`'s `claspEnv`; no bare `npx clasp push` anywhere | GAS-Core `best-practices/gas-cm-and-deployment` |
+| 3 | `Version.js` is generated | Never hand-edited; stamped by the pipeline's build-info stamper | GAS-Core `gas-deploy` |
+| 4 | Project truth vs. secrets split | `gas-project.json` (scriptId/sheetId/static dest per env, committed) vs. `local.settings.json` (gitignored: `claspAuth`, secrets, Axiom tokens) | GAS-Core ADR-0004 |
+| 5 | Logging | `GasLogger.js` + `AxiomLogger.js` ported from GAS-Core; tag/data-key conventions (`domain.event[.subEvent]`, reserved data keys) followed as documented, not re-derived | GAS-Core `best-practices/gas-server-logging/README.md` |
+| 6 | **Own Axiom dataset, decided explicitly** | A named dataset in `local.settings.example.json`'s `axiomDataset`, with a one-line reason if shared vs. new. **Do not reuse a dataset near a column-limit ceiling** — the concrete failure mode (`nuuts`, 257/257 columns, new field names silently dropped at ingest) is in `bd remember` key `axiom-nuuts-dataset-257-column-limit` | **No published standard** — DevStandard/GAS-Core are silent on multi-repo dataset topology; a per-repo owner decision |
+| 7 | ESLint `no-undef` safety net | `no-undef`/`no-unreachable`/`no-fallthrough` at `'error'` from day one, using the project-globals regex-collection mechanic | **Not published** by DevStandard/GAS-Core; copy the *mechanism* from the reference implementation |
+| 8 | ESLint `no-unused-vars` | `'warn'`, justified by GAS entry-point invisibility, **with zero deferred backlog at creation** — a greenfield repo does not inherit GActionSheet's "~90-hit backlog, ratchet later" framing | Same as #7 — restate fresh per repo, do not copy verbatim |
+| 9 | Test strategy | ATDD adopted from creation: `[IMP]`/`[TST]`/`[FIX]`/`[INF]` prefixes, twin-ticket rule, pre-code contract, no-shared-context, `T17`, `H13` — even before a suite exists | `$DEVSTANDARD/test-framework/`; GAS-Core `best-practices/gas-acceptance-testing/`; `ADR-0011` + `bd/SKILL.md` |
+| 10 | direnv | `.envrc` setting the Python venv, `clasp_config_auth`, `$DEVSTANDARD` | **No published template**; shape copied from the reference implementation as a mechanism |
+| 11 | Beads workspace | `bd init --prefix <repo>` — a **standalone** tracker, not shared with `gts-*`; cross-repo references cited by ID, never duplicated as issues | `$DEVSTANDARD/dot-claude/skills/bd/SKILL.md` |
+| 12 | Doc-framework tier + document set | Tier declared in `CLAUDE.md` header; the tier's required documents populated, not left as generator stubs | `$DEVSTANDARD/doc-framework/doc-standard.md` |
+| 13 | Project `CLAUDE.md` | A real instruction file (reading order, document map, placement rules, deploy/logging/test sections) — not the bare `bd init` stub | This section + doc-framework conventions |
+| 14 | Authority note in the repo's `CLAUDE.md` | State explicitly that DevStandard/GAS-Core are authoritative and GActionSheet is illustrative, so a future agent does not re-promote the reference implementation's current state to "the standard" | This section |
+
+### 9.2 NUUTS-Shell conformance record (2026-09-21)
+
+| # | Status | Notes |
+|---|---|---|
+| 1–5 | Pass (pre-existing) | Ported at Phase S standup; `gas-deploy`/`gas-static` pinned, own disjoint scriptId/static dests, `gas-project.json` committed, `local.settings.json` correctly absent, `GasLogger.js` ported. |
+| 6 | Pass, documented | `nuuts-shell` dataset created 2026-09-20, referenced in `local.settings.example.json`; the *why* (257-column ceiling) now in its `docs/DESIGN.md`/`OPERATIONS.md`. |
+| 7 | Pass, **open item** | Config at `'error'`; **currently ~178 hits**, all references into feature files not yet ported (composer-pending, expected). Tracked as `nuuts-rpo` in NUUTS-Shell's tracker — an owner decision (wait for Phase 1 vs. scoped allowlist). |
+| 8 | Fixed | Was a byte-for-byte copy of GActionSheet's file including its backlog comment, which does not describe a zero-backlog repo. Comment rewritten to the real structural reason. |
+| 9 | **Structure only — no suite yet** | No pytest/Playwright harness exists. Conventions adopted in `NUUTS-Shell/CLAUDE.md` so the first `[TST]` bead has rules to follow. Not a demand to author a suite from nothing. |
+| 10–14 | Fixed | `.envrc` created (venv, `clasp_config_auth`, `$DEVSTANDARD`); `bd init --prefix nuuts` run standalone; tier declared **Standard** with `docs/CONTEXT.md`/`DESIGN.md`/`OPERATIONS.md` written for the actual state; `CLAUDE.md` replaced the generator stub and states the authority order plus a "Divergences From GActionSheet" section. |
+| — | **Open nonconformance** | NUUTS-Shell has **no ADR directory at all** — Standard tier requires `/knowledge-base/adr/`. Left for the owner to action (create it, or record why not) rather than fixed silently. |
+
+### 9.3 What NOT to inherit from GActionSheet
+
+This list is the point of the whole section: it is what stops the next extracted repo from copying
+this repo's debt forward as if it were the standard.
+
+- **`no-unused-vars: 'warn'` with a ~90-hit backlog and a deferred ratchet.** Grandfathered here,
+  **not inherited**. A new repo starts at zero and treats any *non-structural* growth as real debt
+  to fix now.
+- **`namedRangeId` as a retained alias for `globalId`.** Grandfathered here (an intentional
+  rename-in-progress, not a defect). Irrelevant to NUUTS-Shell until Phase 6 lands there — at which
+  point: do not re-introduce the old name in fresh code.
+- **`regression=pending` tolerated at close, reconciled later.** This is GActionSheet's own policy,
+  not a DevStandard rule (DevStandard is silent on this gate shape). Reasonable to carry forward
+  **as a decision recorded in the new repo's own `CLAUDE.md`** — not as an inherited default.
+- **The ADR numbering collision repaired in 2026-05.** Historical one-time event; nothing to inherit.
+- **A genuine upstream defect, not grandfathered debt:** `GasLogger.js`'s `_postToAxiom` swallows a
+  non-2xx Axiom response into `Logger.log()` only, giving the caller no signal that ingestion failed
+  — the actual mechanism behind the 257-column silent drop. This exists in the **GAS-Core lineage**,
+  not only in this copy. Filed as `gts-5zgk` to fix at the source rather than route around per-repo.
+- **Bead title prefixes were not applied retroactively here.** Not a divergence — that *is* the
+  standard's transition rule, and it applies the same way in a new repo (there is just no history
+  to exempt).
+
+### 9.4 Framework requirements a new repo is bound by
+
+**Doc-framework** (`$DEVSTANDARD/doc-framework/doc-standard.md`). Three tiers exist, no others:
+**Minimal** (solo tool, 1–2 modules), **Standard** (small team, multiple modules, internal
+stakeholders), **Extended** (multiple stakeholder groups, compliance, distributed, or
+safety-critical). Tier defines adoption defaults, not a ceiling.
+
+| Tier | README.md | CONTEXT/DESIGN/OPERATIONS | ADR directory |
+|---|---|---|---|
+| Minimal | Combines all three in one file | Optional, in `/docs/` if split out | `/adr/` |
+| Standard | Navigation hub only | Required, separate files in `/docs/` | `/knowledge-base/adr/` |
+| Extended | Same as Standard | Same, plus `QUALITY.md` | `/knowledge-base/adr/` |
+
+Every tier also carries `/doc-framework/` (read-only copies) and a `CLAUDE.md` declaring the tier in
+its header — that declaration is what a future agent reads first. The ADR directory is created
+**before** the first decision needs recording, not when one does.
+
+*Tier assignments:* **`NUUTS-Shell`: Standard** — it is infrastructure multiple feature repos depend
+on for a contract, and those maintainers are the "internal stakeholders", even with one human owner.
+**Each feature repo: Minimal** at creation — a solo-owned 1–2-module repo (GAS files + Python
+package + suite) with no independent stakeholder set; the "not a ceiling" clause is the graduation
+path if one later grows.
+
+**Test-framework** (`$DEVSTANDARD/test-framework/`). Binding from day one, before a single test file
+exists — IDs cited, not restated:
+
+- **Methodology declaration** in `CLAUDE.md`: `Testing: atdd-bdd — $DEVSTANDARD/test-framework/README.md`.
+- **`T17`** entry-point coverage invariant, tracked in a machine-readable registry (**`H12`**).
+- **`I2`** twin-ticket `[IMP]`/`[TST]`, per-AC not per-ticket (amended by `ADR-0011`).
+- **`ADR-0011`** per-`[TST]` disposition (ordinal 0–4, cheapest-first) — a `[TST]` without one is
+  malformed at creation.
+- **`I4`** pre-code contract: entry-point signature, completion log tag, output schema.
+- **`I3`** no-shared-context.
+- **`H13`** single regression entry point, tiers gated per **`H1`**, markers declared per **`H3`**.
+- **Harness-design record:** once a harness exists, every `H1`–`H13` id carries one of the four
+  conformance states (`conformant`/`waived`/`not applicable`/`declined`). Copy the *shape* of
+  `docs/atdd/harness-design.md` §9a, never its numbers.
+- **Adoption is bootstrap-run:** a new repo runs `$DEVSTANDARD/test-framework/test-bootstrap.md`
+  against itself rather than improvising the sequence.
+
+**`$DEVSTANDARD` env var** (`ADR-0003`): gate skills check the **literal environment variable**, not
+a CLAUDE.md declaration. Every repo's `.envrc` must `export DEVSTANDARD=/mnt/c/dev/DevStandard`. It
+is per-repo — nothing inherits it from the shell.
+
+**DevStandard tools** (`$DEVSTANDARD/tools/`):
+
+| Tool | Wired up? |
+|---|---|
+| `bd-run-beads` | **Yes**, once beads exist — unattended dependency-ordered execution of a backlog |
+| `bd-config-audit` | **Yes**, at `bd init` and periodically — catches the `.beads/issues.jsonl` tracked-and-gitignored defect class |
+| `session-miner` | **Yes**, once there is session history worth mining |
+| `playwright-auth/` | **Conditionally** — only when a UI harness is stood up; vendor per `docs/standards/playwright-shared-auth.md` rather than forking `scn/session.py` a third time |
+| `acceptance.py` / `validate.py` | **No.** These are DevStandard's *own* Agent Framework acceptance-test infrastructure, not a product-repo test tool. Named here only because conflating the two would tell a future agent to bolt DevStandard's framework harness onto a NUUTS suite. |
+
+(`mv-claude-project` is relevant only if a repo is later relocated — it carries Claude Code session
+history with the move.)
+
+### 9.5 Standup conformance checklist
+
+**Binds NUUTS-Shell and every feature repo.** A repo is measured against this at its own standup —
+the `[INF]` "register X as a sub-app" step in Phase 4/5/6 — and again at any later review:
+
+1. Tier declared in `CLAUDE.md`; the tier's required document set present (§9.4).
+2. ADR directory exists at the tier's path, **even if empty** (§9.4).
+3. `Testing: atdd-bdd` line in `CLAUDE.md`; twin-ticket / disposition / pre-code-contract conventions
+   stated even before a suite exists (§9.4).
+4. `.envrc` exports `$DEVSTANDARD` (§9.4).
+5. `bd init --prefix <repo>` run as a standalone tracker (§9.1 #11).
+6. Deploy pipeline, logging, ESLint, project-truth/secrets split conform to §9.1 #1–#8.
+7. Applicable §9.4 tools wired up, or explicitly deferred with a stated trigger.
+8. Authority-order / divergences note in the repo's own `CLAUDE.md` (§9.1 #14).
+
+**`NUUTS-Shell` is the reference implementation feature repos copy their mechanism from** — its
+`manage-deployments.js` configuration, its `.envrc` shape, its `CLAUDE.md` structure. **GActionSheet
+is illustrative only**, and §9.3 names exactly what not to carry across. Where NUUTS-Shell has since
+fixed one of those, copy NUUTS-Shell's fixed version.
+
+---
+
+## 10. Housekeeping
+
+- `knowledge-base/staging/suite-composition.md` is a **child** of this plan: it needs a banner
+  pointing here, and its stage-8 `module-decision` bead (`gts-ddhb`) should be amended to record D1
+  rather than left open re-asking the question.
+- `docs/suite-composition-deployment.md` is a DRAFT with drift checkpoints wired as bead AC lines.
+  Its Part B (three module models) is *history* now that D1 is recorded — keep the section, mark the
+  choice.
 - Neither document is deleted or rewritten by this plan. They are the design; this is the program.
+- `knowledge-base/staging/archive/nuuts-refactoring-plan-2026-09-21-history.md` holds every
+  superseded decision, rejected option and amendment blockquote this rewrite removed. Consult it
+  before reopening any decision in §6.
