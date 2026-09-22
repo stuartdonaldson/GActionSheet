@@ -49,12 +49,9 @@
  * end-to-end. Tracked by gts-79dw.4.7, not a gap in this bead.
  */
 
-// Verified-portal static frontend origin (docs/verified-team-portal-plan.md
-// §4a; confirmed reachable cross-origin by Spike S1/A1,
-// tests/playwright/cors_team_portal.test.js). Mirrors the
-// ACTION_CHIP_URL_BASE-style base-URL constant pattern (src/SyncManager.js)
-// for the anonymous routes.
-var _VERIFIED_TEAM_PORTAL_BASE = 'https://nuuc-it.github.io/Static/pub/AS/';
+// _VERIFIED_TEAM_PORTAL_DEST / _verifiedTeamPortalBase() moved to Util.js
+// (gts-ks25, NUUTS Phase 6 design §F row F1 / §B) — Shell-owned, not
+// Action-Item; the Format configurator page depends on it too.
 
 /**
  * @param {Object} payload { assertion, docId }
@@ -89,6 +86,6 @@ function _handleGetDocumentActions(payload) {
     docName:       docDataRow ? (docDataRow.docName || '') : '',
     docUrl:        docId ? ('https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/edit') : '',
     actions:       actions,
-    teamPortalUrl: teamId ? (_VERIFIED_TEAM_PORTAL_BASE + '?team=' + encodeURIComponent(teamId)) : ''
+    teamPortalUrl: teamId ? (_verifiedTeamPortalBase() + '?team=' + encodeURIComponent(teamId)) : ''
   }, 200);
 }

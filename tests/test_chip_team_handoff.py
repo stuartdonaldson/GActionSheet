@@ -22,7 +22,11 @@ from scn.session import ScenarioSession
 from tests.helpers.gas_log import assert_log as _assert_log
 from tests.helpers.gas_log import clear_logs
 
-_VERIFIED_TEAM_PORTAL_BASE = "https://nuuc-it.github.io/Static/pub/AS/"
+# Env-scoped since the DocView.js fix for the gcformat-config-404 bug
+# (_verifiedTeamPortalBase() keys off BUILD_INFO.env) -- this suite runs
+# against the TEST deployment, which now correctly links to the SIT static
+# build, not PROD's.
+_VERIFIED_TEAM_PORTAL_BASE = "https://nuuc-it.github.io/Static/pub/AS-sit/"
 
 
 @pytest.fixture
