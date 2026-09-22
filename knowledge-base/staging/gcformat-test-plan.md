@@ -16,20 +16,28 @@ the refactor and can run first, including the POC split and the `gcformat_spec/`
 
 ## 0. Execution order across both plans (owner-decided 2026-09-20)
 
-**GC Format finishes before the NUUTS freeze.** Under NUUTS D7 = Option B this tree freezes except
-for bug fixes when that plan's Phase S starts, and the port-forward window stays open until cutover.
-Format is the actively-developed feature, so everything still outstanding at the freeze becomes
-port-forward drift. The window's *length* is fixed by Option B; its *contents* are not, and this
-ordering is what keeps them small. The dependency graph runs the same way independently — NUUTS
-Phase 4 needs this plan's stages 2 and 6 regardless.
+**GC Format finishes before Format is migrated.**
+
+> **Corrected 2026-09-22.** This paragraph used to say "this tree freezes except for bug fixes when
+> that plan's Phase S starts." That never happened and was never the plan's intent — Phase S ran on
+> 2026-09-21 and `nuuts-refactoring-plan.md` §8 has said throughout that **this tree is not frozen**.
+> The owner's 2026-09-22 decision settles it: `GActionSheet` keeps developing, all refactoring lands
+> in `NUUTS-Shell`, and each feature is migrated from a per-feature tag rather than at a global
+> freeze point (§8.0). What follows is the same argument restated against the real mechanism.
+
+Format's port-forward window opens when the **`nuuts-migrate/format`** tag is cut at Phase 4 claim
+time — not at Phase S, and not at any freeze. Everything in this plan still outstanding when that
+tag is cut becomes port-forward drift that must be replayed, superseded or dropped at cutover. So
+the window's contents, and therefore its cost, are set by how much of this plan is finished before
+Phase 4 claims Format. That is what this ordering buys. The dependency graph runs the same way
+independently — NUUTS Phase 4 needs this plan's stages 2 and 6 regardless.
 
 ```
-NUUTS Phase 0  ─┐
-                ├─> gcformat 2(in-tree) -> 3 -> 4 ∥ 5 -> 6 -> 7 ─> NUUTS Phase S -> 1,2,3 -> 4,5,6 -> C
-gts-cxgk       ─┘   (+ the in-flight GC Format [IMP] beads)
+NUUTS Phase 0 ─> gcformat 2(in-tree) -> 3 -> 4 ∥ 5 -> 6 -> 7 ─> NUUTS Phase S -> 1,2,3 -> 4,5,6 -> C
+                 (+ the in-flight GC Format [IMP] beads)
 ```
 
-Three carve-outs come from the NUUTS plan first:
+Two carve-outs come from the NUUTS plan first:
 
 1. **NUUTS Phase 0** before this plan's stage 1 — it owns the `feature_format` marker and the format
    entry points. Additive, moves no source, cheapest done in this tree where the suite already runs.
@@ -37,9 +45,12 @@ Three carve-outs come from the NUUTS plan first:
    `gcformat_spec/` rename in-tree now. Cost of deferring: this plan's suite is built against
    `document_export/acquire.py` import paths that change at Phase S — mechanical, bounded churn, and
    much cheaper than blocking the corpus on a repo standup.
-3. **`gts-cxgk` runs in parallel, starting now.** It is research and owner time, so it does not
-   contend with this plan. If its answer on Marketplace/OAuth continuity is unfavourable, **NUUTS D7
-   reopens** — which must happen before Phase S, not after the shell repo exists.
+~~3. **`gts-cxgk` runs in parallel, starting now.**~~ **Rejected by the owner 2026-09-20.** The
+Marketplace-listing/OAuth-continuity spike is not being run. We proceed directly with D7 = Option B
+and work around continuity problems if they surface. Consequence to hold onto: **D7 no longer has a
+reopen trigger** — the risk that spike would have retired is now carried into NUUTS Phase C, where
+the listing repoint and Application Configuration migration happen without a rehearsed procedure.
+See NUUTS plan §6d and Phase C.
 
 **"Finish off GC Format" includes the in-flight `[IMP]` beads**, not only this plan's seven stages:
 `gts-atpv.17` (single modal), `.22` (convergence model), `.28` (checkbox selection), `.30` (picker
@@ -56,7 +67,7 @@ Format work; all of it is drift if it is still open at the freeze.
 |---|---|
 | `.md` → Drive import | **Rejected as the primary route.** The fixture's job is to carry *violations* — Arial 11pt body text, a manual indent, direct bold on a heading, a wrong margin. Markdown has no vocabulary for "this paragraph is formatted wrongly in this specific way", so a markdown fixture can only express the *clean* half of every rule. Usable as bulk prose filler inside a section; never as the carrier of a negative case. |
 | GAS code generates the Doc | **Rejected.** Two independent objections. (a) It puts fixture authoring on the Marketplace-pinned path, so extending the corpus costs an Application Configuration bump (ADR-0030's consequence; the same argument `gts-atpv.15` made about CardService). (b) The fixture generator and the code under test would share `DocumentApp` semantics — a rule that mis-reads a property would build a fixture that mis-carries the same property, and the test confirms itself. |
-| Committed `.docx` → Drive import as a Google Doc | **Adopted.** Expresses every violation class directly in OOXML, is diffable in git via its builder source, and the import is a one-time human step, not a per-run cost. |
+| Committed `.docx` → Drive import as a Google Doc | **Adopted.** Expresses every violation class directly in OOXML, is diffable in git via its builder source, and the import is a one-time cost rather than a per-run one. ~~the import is a one-time human step~~ — **corrected 2026-09-20 (owner): the import is AUTOMATED, not human.** The original wording was an argument about *cost*, defending this route against per-run Doc generation; it was then misread as a statement about *capability* and propagated into stage 3 as "there is no Drive-upload path in this repo". There is: `src/appsscript.json` enables Drive v2 **and** v3 advanced services with full `drive` scope, and `WEBAPP_ROUTE_TABLE` already carries a `gate:'testToken'` class. See `gts-atpv.41`. |
 
 ### 1.2 The artifacts
 
@@ -108,6 +119,24 @@ importer will not create:
   frozen AC, so the master carries no suggestion and this step is not performed. If `gts-ydh9`'s
   spike later brings suggestions into scope, this line comes back and the manifest version bumps.
 
+**Automated deployment (owner directive, 2026-09-20).** The fixture corpus is infrastructure and is
+deployed as code: once its structure is settled, a clean checkout must be able to stand the fixture
+up with no human step unless validation is being requested. `gts-atpv.41` adds an
+`import_fixture_docx` route that converts committed `.docx` bytes server-side into a **native Google
+Doc**; `gts-atpv.42` measures how much of the human-delta checklist below GAS can build directly and
+automates what it can.
+
+**The `.docx`-in-Docs trap, stated once so nobody hits it.** Drive will open a `.docx` in the Docs
+editor in *Office editing mode*, leaving its mimeType as
+`application/vnd.openxmlformats-officedocument.wordprocessingml.document`. That is **not** a Google
+Doc — `DocumentApp.openById()` throws on it, as does every GAS path behind GC Format — and in the
+Docs UI it is indistinguishable from the real thing until it fails later with a confusing error. A
+native Doc is `application/vnd.google-apps.document`. This is precisely why the import is automated
+and why the mimeType is an assertion rather than a comment: the wrong outcome is invisible to
+inspection. **Conversion is Drive v3** (owner, 2026-09-20) — `DriveV3.Files.create` with target
+mimeType — not v2's deprecated `convert: true`. The route verifies its own output and throws if the
+result is not a native Doc, which is where that check lives instead of in a separate test.
+
 The **master Doc id is not committed** — it is environment-specific. It lives in
 `local.settings.json` as `gcFixtureDocId`, alongside `webappTestUrl`. The manifest carries the
 recipe; the settings file carries the instance.
@@ -136,6 +165,153 @@ finding things nobody anticipated and bad at being a fixture, because nobody can
 post-state — its own README already enumerates the rules it cannot exercise.
 
 ---
+
+---
+
+## 1.4 Fixture strategy — SUPERSEDED 2026-09-20 (owner-supplied master)
+
+§1.1–§1.3 above describe a **generated** master (`corpus.py` -> `build_gc_fixture.py` ->
+`gc-master.docx`). That route is retired for the master. The owner supplied a hand-authored
+master fixture and a mapping document, and both are now committed:
+
+```
+tests/fixtures/gcformat/
+  gc-master-formatting-test-fixture.docx   # the master. immutable. sha256 pinned.
+  gc-formatting-test-map.md                # the manifest: spec item -> [T...] marker -> expected behaviour
+  gc-degenerate.docx                       # retained: boundary/negative control, still generated
+  corpus.py                                # retained, SCOPED DOWN to the degenerate generator only
+```
+
+**Why the supplied master replaces the generated one.** The generated master was python-docx's
+idea of OOXML — tidier than anything the formatter meets in production. The supplied master is a
+sample of what Word and Google Docs actually emit: `w:rsid` noise, theme-colour heading styles, a
+complex-field TOC cached with entries whose bookmarks do not exist, and **two `w:sectPr` with
+different margins**. That last one is not decoration; it exposed a live defect (§1.4c) that the
+generated fixture could not have, because a generator writes one section.
+
+It also covers more. Measured against the committed file: 39 `[T...]` markers, a real
+`w:footnoteReference`, a `w:commentRangeStart`, one `w:ins` and one `w:del`, 5 hyperlinks, 3
+distinct `numId`s, a first/default footer split, and a `vertAlign` pair. python-docx 1.2.0 can
+build the comments and the footer split, but has **no API for footnotes and none for tracked
+changes** — generating this fixture would mean hand-writing raw OOXML string literals for those
+parts, i.e. a `.docx` authored in a worse editor.
+
+**Reviewability.** A committed binary cannot be diffed in a PR. Three guards replace that, and
+they are stronger than a diff:
+
+1. `gc-formatting-test-map.md` is the reviewable artifact — the map, not the bytes, is what a
+   reviewer reads.
+2. The sha256 is pinned in the integrity test (`gts-atpv.37`), so changing the fixture is a
+   deliberate act visible in the same commit.
+3. Marker presence is asserted. If someone opens the master in Word and Word silently eats the
+   tracked change or collapses the field split, the suite names the marker that vanished instead
+   of scattering failures across the rule tests.
+
+`corpus.py` keeps one job: generating **minimal single-defect** files as negative controls, where
+"exactly one violation and nothing else" is a property worth guaranteeing by construction. That is
+also how `gts-atpv.40` gets its proof case (a TOC-less file where `AC8-stray-size` must fire).
+
+### 1.4a The primary format test — one document, one journey, three oracles
+
+The primary formatting test is **against this one document**, end to end, with no Playwright:
+
+```
+    tests/fixtures/gcformat/gc-master-formatting-test-fixture.docx   (committed, immutable)
+          |
+          v  clone_fixture_doc  -- Drive copy + CONVERT to a native Google Doc,
+          |                        mimeType asserted (see 1.4b)
+          v
+    gc_format_run(dryRun:false)  -- pass 1, whole document
+          |
+          v  acquire_docx_by_id(clone)  -- document_export/acquire.py, already built
+          |
+          +--> ORACLE X1  conform.check_document(docx)          <- rule-level
+          +--> ORACLE X2  golden.extract(docx) == committed golden   <- total
+          |
+          v
+    gc_format_run(dryRun:false)  -- pass 2, same clone
+          |
+          +--> ORACLE X3  report says ZERO operations applied,
+                          and the pass-2 export is byte-identical to pass 1
+```
+
+**X1 — rule-level, available now, needs no owner time.** `gcformat_spec.conform.check_document()`
+over the exported `.docx`. The assertion is not "empty": it is "the residual violation set equals
+`EXPECTED_RESIDUAL`", a named constant holding the **report-only** Tier C findings that survive
+formatting by design — `rule10-bibliography-order`, `rule11-footnote-usage`,
+`broken-internal-link`. The formatter reports those and deliberately does not mutate them, so a
+fixture that carries them must still carry them afterwards. Everything else must be gone. Asserting
+equality rather than emptiness is what stops a regression that silently *stops reporting* from
+reading as a pass.
+
+**X3 — idempotency, available now.** Two independent assertions, and both are needed. (i) the
+route's own report for pass 2 lists zero applied operations — the code claims convergence; (ii)
+`word/document.xml` and `word/styles.xml` from the pass-2 export are byte-identical to pass 1 — the
+document agrees. (i) alone trusts the reporter; (ii) alone passes if the formatter converges while
+mis-reporting.
+
+**X2 — the golden, gated on owner approval.** The owner visually reviews the formatted clone in
+Google Docs and approves it; that approved state is exported and frozen as a JSON golden. Future
+runs compare against it, and future fixture extensions are landed as a reviewed golden diff.
+
+This is the same event as **stage 5's review gate (`gts-atpv.11`)**. Wiring them together is the
+point: the gate currently ends in a verdict written on a bead, which nothing can re-check. Ending
+it in a committed golden turns owner approval into a machine-checkable artifact, and makes "what
+the owner approved" and "what the suite asserts" the same object rather than two descriptions of
+one. `gts-atpv.11` is amended accordingly, and it now runs against a clone of **this** master
+rather than a real governance document — so the reviewed document and the asserted document are
+also the same object.
+
+### 1.4b The golden extractor is NOT `document_export/`
+
+The obvious move is to build the golden with the existing Python document-extractor pipeline.
+**Measured against the tree, it cannot serve.** `document_export/structure.py`'s run vocabulary is
+`bold / italic / underline / strikethrough / foreground_color / background_color / link`, and its
+paragraph vocabulary is `named_style / kind / label`. It carries **no font family, no font size, no
+alignment, no line spacing, no paragraph spacing, no section margins, and no style definitions** —
+`grep` for `rFonts|w:sz|w:jc|pgMar|spacing` across `structure.py` and `build.py` returns nothing.
+
+Those are precisely what rules 2, 3, 4a, 4b, 5, 6, 6a, 7, 8 and 9 mutate. A golden built from that
+exporter would be blind to most of the spec and would pass while the formatter did nothing. Its
+schema is also frozen by ADR-0026/ADR-0029 and back-ported to `src/Procedure-Exporter.js`, so
+widening it to serve a test oracle is the wrong direction.
+
+**Decision: a new `gcformat_spec/golden.py`**, small, over the `nuuts_docx` substrate, emitting a
+deterministic marker-keyed dump of exactly the properties `gc-formatting-spec.md` governs — the
+`styles.xml` definitions for Normal and Heading 1-4, per-paragraph `pPr` (`pStyle/jc/spacing/numPr`),
+per-run `rPr` (`rFonts/sz/szCs/b/i/color/vertAlign`), every `sectPr` (`pgMar`/`titlePg`/footer
+references), and the numbering map. Keyed by `[T...]` marker, never by paragraph index, so an edit
+that inserts a paragraph does not reshuffle the whole golden. `document_export/` is left alone;
+what it IS reused for is `acquire_docx_by_id()`, the downloader, which is feature-neutral.
+
+### 1.4c Defect the supplied fixture exposed — multi-section blindness
+
+Running `conform.check_document()` against the master returns 22 violations. Conspicuously
+**absent**: `rule2-margins` and every `AC8-stray-*`. Both absences are defects, not conformance.
+
+- **`AC8-*` silent** — `gts-atpv.40`, already open at P0. The master's TOC is a complex field, not a
+  `w:sdt`; `conform.front_matter_paragraph_count()` keys on `w:sdt`, finds none, and returns
+  "82 of 82 paragraphs are front matter", so `check_no_stray_direct_formatting` scans an empty
+  slice. `frontmatter.front_matter_end()` gets the same document right (2739). The fixture is
+  correct; the checker is wrong.
+- **`rule2-margins` silent** — NEW, filed this session. The master has two `w:sectPr`, one
+  conformant and one not. `geometry.apply_margins` and `apply_footer_pagination` both route through
+  `nuuts_docx.ooxml.replace_element`, which mutates the **first** match and returns — section 2 is
+  never corrected. Independently, `conform.check_margins` reads `doc.sections[0]`, which in this
+  file is the *conformant* one — so the check never fires. **Mutator and checker are independently
+  single-section, they agree with each other, and they are both wrong.** Neither the generated
+  master nor `gc-style-test.docx` could surface this.
+
+A third, smaller item: the map says rule 9's `w:titlePg` is "intentionally absent". That is true of
+section 1 only; section 2 already carries it and has no footer references. The map is amended, not
+the fixture.
+
+### 1.4d UI testing is deferred, and UAT grants the gate
+
+Playwright dialog testing is **one epic with no children**, deliberately unplanned below the epic
+level, and may be deferred indefinitely. Until it is automated, the owner's user-acceptance test
+grants the UI gate. §3's "one UI test to start" is what that epic will contain if it is ever
+picked up; nothing in §1.4a depends on it. Everything above runs without a browser.
 
 ## 2. The journey shape — one shape, every format test
 
@@ -254,7 +430,7 @@ re-pointed at `conform.py` in the same move, so the Python and GAS tracks cannot
 ## 6. Decisions (answered 2026-09-20)
 
 - **D1 — corpus provenance. DECIDED: clean-room**, with `gc-style-test.docx` retained unasserted
-  per §1.3. **With an owner validation gate after the first section.** `corpus.py`'s first section
+  per §1.3. **With an owner validation gate after the first section — a review of the docx/corpus STRUCTURE, not of the import mechanics** (owner clarification, 2026-09-20; the import is automated, `gts-atpv.41`). `corpus.py`'s first section
   is built, imported and deployed, and then work *stops*: the corpus bead hands the owner a written
   account of how the fixture was deployed, the resulting Google Doc, and the formatted results, with
   `gc-style-test.docx` available alongside for comparison. No further sections are authored until
@@ -357,11 +533,11 @@ call, not done here.
 |---|---|---|---|
 | **1** | **Feature markers and the two format entry points.** Purely additive; every existing test keeps running. Owned by the NUUTS plan's Phase 0 — listed here because this plan's stage 4 needs it. | see NUUTS plan | — |
 | **2** | **Split and archive the Python POC.** `gcformat_spec/` extraction, `conform.py` lift from `test_format_document.py`, transform half archived, `test_format_document.py` re-pointed. **Also extract the shared docx substrate** — `document_export/package.py` (`DocxPackage`/`PackageError`/`NS`) and `acquire.py` + `tests/helpers/download.py` → a shell-owned `nuuts_docx/`; see NUUTS plan §6b for why, and why this is the only cheap moment to do it. ~~**Under NUUTS D7 = Option B this extraction is cross-repo**: `nuuts_docx/` is created in the new `NUUTS-Shell` repo, not in this tree, so stage 2 cannot complete before that repo exists (NUUTS Phase S — this row previously said "Phase 0", which was a typo: Phase 0 is the suite partition, Phase S is the repo standup).~~ **Superseded 2026-09-20 (owner):** `nuuts_docx/` is created **in-tree now**, holding `ooxml.py` + `package.py` — see §5's correction. Stage 2 is therefore not blocked on any NUUTS phase, and Phase S relocates the directory rather than extracting it. | 1× `[INF]` (`gts-atpv.33`), 1× `[TST]` (`gts-atpv.34`) | D2 only — no longer blocked on a NUUTS phase |
-| **3** | **Fixture corpus.** `corpus.py`, `build_gc_fixture.py`, `gc-master.docx`, `MANIFEST.md`, the human import+delta pass, `gcFixtureDocId`, `clone_fixture_doc` + `from_fixture_doc()`, `test_gc_fixture_integrity.py`. **Carries D1's owner validation gate**: the first section only, then stop and hand the owner the deployment account + rendered results before authoring the rest. | 1× `[INF]` (corpus design, gate on its AC), 1× `[IMP]` (GAS clone route), 1× `[TST]` (integrity guard) | 2, D1 |
+| **3** | **Fixture corpus.** ~~`corpus.py`, `build_gc_fixture.py`, `gc-master.docx`, `MANIFEST.md`, the human import+delta pass~~ **Re-based 2026-09-20 on an owner-supplied master — see §1.4.** The committed artifacts are `gc-master-formatting-test-fixture.docx` (immutable, sha256-pinned) and `gc-formatting-test-map.md` (the manifest); `corpus.py` is scoped down to the degenerate negative-control generator. Still in stage 3: `gcFixtureDocId`, `clone_fixture_doc` + `from_fixture_doc()` (now upload-**and-convert**, mimeType asserted), and the re-scoped integrity guard. D1's owner gate is **closed by substitution** — the owner authored the structure the gate existed to review. | `gts-atpv.35` (closed), `.36` `[IMP]`, `.37` `[TST]` (re-scoped), `.44` `[FIX]` P0, `.45` `[INF]`, `.46` `[TST]`, `.47` `[TST]` | 2 |
 | **4** | **Exporter-fidelity calibration** — `gts-atpv.13`, amended to calibrate against `gc-master.docx` rather than an unspecified fixture. Produces the CARRIES OVER / NEEDS NORMALIZATION / NOT APPLICABLE triage table every later assertion selects from. | `gts-atpv.13` (amend) | 3 |
 | **5** | **Review gate** — `gts-atpv.11`, amended to run against a clone of the master fixture rather than a real governance document, so what the owner reviews and what the suite asserts are the same document. Freezes the AC. | `gts-atpv.11` (amend) | 3 |
 | **6** | **Hardening `[TST]` beads**, each rewritten as a parameterization of §2's journey: `.4` styles+page setup, `.6` classification, `.8` format rules + cross-section non-interference, `.10` report-only, `.21` live non-dryRun, `.12` entry-point coverage + idempotency. No new harness in any of them. | `gts-atpv.4/.6/.8/.10/.12/.21` (amend) | 4, 5 |
-| **7** | **UI minimum.** §3's single test; `gts-atpv.19`/`.30` re-scoped. | `gts-atpv.19/.30` (amend), 1× `[TST]` | 5, 6 |
+| **7** | **UI minimum. DEFERRED INDEFINITELY (owner, 2026-09-20).** One epic with **no children** — `gts-atpv.48`. Owner UAT grants the UI gate until it is automated; it may never be. Nothing in stages 3–6 depends on it, since the whole format feature is exercised without a browser (§1.4a). `gts-atpv.19`/`.30` are **not** re-parented — their durable invariants stay asserted route-side where they are cheap. | `gts-atpv.48` (epic, empty) | — |
 
 **Downstream dependency.** The NUUTS plan's Phase 4 (Format is now the **first** feature extracted —
 that plan's D6) depends on this plan's **stage 2** and **stage 6**: stage 2 because the shared
@@ -396,7 +572,7 @@ banner. The twin now drives the real hooks through `pytester` in subprocess mode
 proven-to-fail against both mechanisms.
 
 **Stage 2 — POC split. DONE (in-tree half; there is no longer a deferred half).** `gts-atpv.33`
-closed `regression=pending`. Twin `gts-atpv.34` is **open and is the next thing to run.**
+closed `regression=pending`. Twin `gts-atpv.34` is **also closed** — see its own entry below.
 
 Final layout:
 
@@ -427,21 +603,192 @@ document-wide `Violation` rule, because generalising it risks false positives ag
 content the lead-in pass never touches. The negative constraint (no stray direct formatting) has no
 such hazard and *is* document-wide. Revisit at stage 5.
 
-**Stages 3–7 — NOT STARTED, fully beaded.** `gts-atpv.35` (corpus design, carries D1's gate), `.36`
-(GAS `clone_fixture_doc` + `from_fixture_doc()`), `.37` (integrity guard), `.38` (stage 7 UI
-minimum). Stages 4/5/6 are amendments on existing beads: `.13` recalibrated onto `gc-master.docx`,
-`.11` re-pointed at a master clone, and `.4/.6/.8/.10/.12/.21` rewritten as parameterizations of
-§2's journey shape.
+**Stage 2 twin — `gts-atpv.34`. DONE.** Closed `regression=pending`. The seam is now *enforced*
+rather than asserted once: an AST scan over every `.py` under `gcformat_spec/`, found by `rglob`, so
+a module added later is covered without editing the test. Proven-to-fail discharged via the
+freeze-then-read sequence with an auditable marker (file sha256 + a non-destructive `git stash
+create`), and the margin mutation was made on the *transform* side rather than on the checker's own
+constant — a genuine divergence, not a circular self-check.
 
-**Next step, specific enough to start cold:** run `gts-atpv.34` (the stage 2 twin — assert the
-oracle survived, the seam is severed, and the archived transform is still exercised as
-`gts-atpv.12` AC6's divergence oracle). Then stage 3, which **stops at D1's owner gate after the
-first corpus section**.
+*What it proved, including what did not work:* the real find was not in the split at all.
+`tests/test_format_document.py` carried only `no_live_session`, so `conftest.py`'s
+total-by-construction rule stamped it `feature_action` — the GC Format acceptance test was invisible
+to `pnpm run test:regression:format`, i.e. **this bead's own targeted gate could never have run the
+module it was about**. Stage 1's hand-applied marker pass missed it. Now `[no_live_session,
+feature_format]`; the format tier collects 3 tests from this file where it previously collected 0.
+Worth checking whether any other format-side module has the same hole. One gap the AC did not catch,
+recorded on the bead rather than silently fixed (the assertions are frozen and the marker is the
+audit trail): two `"Times New Roman"` literals remain where `styles.FONT` exists. AC1 said *"no
+literal point value"* — naming a **type** when it meant a **provenance**: no spec value may be
+restated in a test the oracle already defines. Future `[TST]` AC on this epic should be worded as the
+provenance rule, which also catches fonts, twips, style ids and colors.
+
+**Stage 3 — `gts-atpv.35`. FIRST SECTION BUILT; STOPPED AT D1'S OWNER GATE. AWAITING OWNER VERDICT.**
+Seven artifacts in the working tree, uncommitted: `tests/fixtures/gcformat/{corpus.py, oxml.py,
+__init__.py, gc-master.docx, gc-degenerate.docx, MANIFEST.md}`, `scripts/build_gc_fixture.py`, plus a
+`gcFixtureDocId` subsection in `docs/OPERATIONS.md`. The master Doc id is committed nowhere. Exactly
+one section (FX-06) plus the degenerate row; no second section authored.
+
+*Design decisions taken before building* (recorded in full on the bead): the plan's illustrative
+`rules=("8a",)` **does not work** — `conform.py`'s Violation ids are their own namespace
+(`rule2-margins`, `AC8-stray-size`, `D4-style-font`…) with no mechanical mapping onto the spec's
+prose rule numbers, and the bead's own design question said a hand-maintained lookup table means the
+shape is wrong. So `pre`/`expect` hold **conform Violation ids** (identity mapping) and the spec rule
+number moved to a documentation-only `spec=` field. `expect` holds violation ids, never property
+values, which is what makes a point literal structurally impossible in `corpus.py` — there is no
+field one would fit in. FX-06 was chosen first because **its marker is itself a heading**, so the
+formatting pass rewrites the very paragraph the addressing scheme resolves against.
+
+*What it proved, including what did not work — the gate earned its keep, but not where expected.*
+The shape came back **sound**: eight fields sufficed, the identity mapping held, marker-based
+addressing survived, and FX-06's human-delta list measured out empty exactly as predicted. What the
+gate caught instead was worse and better: **`check_document()` silently scans nothing on any
+TOC-less document.** `front_matter_paragraph_count()` counts paragraphs before the first `<w:sdt>`;
+with zero `<w:sdt>` the flag never flips, so *every* paragraph is counted as front matter and
+`doc.paragraphs[count:]` is empty. Measured on the built master: 2 paragraphs, 2 counted as front
+matter, 0 scanned, `check_document() -> []` — against a file demonstrably carrying a 13pt direct run
+size. It contradicts the spec (*"a document with no TOC field has no front matter to exclude"*), its
+sibling `front_matter_end()` (which correctly returns 0 on the same file), and **its own docstring's
+explicit claim that the two agree**. Pre-existing since `41d47d2`, invisible because
+`gc-style-test.docx` — the only fixture ever asserted against — has a TOC. Filed as **`gts-atpv.40`,
+P0**, blocking `gts-atpv.37` and `.13`. This is the vacuous-pass class the Backstop rules exist to
+prevent: every section's `pre` violations would have been "confirmed" by a checker looking at an
+empty slice, and the integrity guard would have gone green on a fixture carrying no violations at
+all. Twenty sections first, and that arrives as twenty rows of false confidence.
+
+*Designer rulings on the two questions the builder correctly refused to decide:* no ninth
+`addressing` field — `marker=None` alone is the document-scoped signal, and encoding it twice
+creates a state where the two can disagree. And **do not reorder the corpus**: the builder inferred
+that FX-FRONT might need to go first so a TOC exists and `pre` violations become visible, but that
+designs the corpus around a defect. `gts-atpv.40` is bounded; once it lands the constraint vanishes
+and Q5's rationale is untouched. A workaround baked into fixture structure outlives the bug and is
+never unwound.
+
+**Stages 4–7 — NOT STARTED, fully beaded.** `.36` (GAS `clone_fixture_doc` + `from_fixture_doc()`),
+`.37` (integrity guard, now blocked on `.40` and `.39`), `.38` (stage 7 UI minimum). Stages 4/5/6 are
+amendments on existing beads: `.13` recalibrated onto `gc-master.docx`, `.11` re-pointed at a master
+clone, and `.4/.6/.8/.10/.12/.21` rewritten as parameterizations of §2's journey shape. Two beads
+filed this session that the plan did not anticipate: **`gts-atpv.39`** (Violations carry no location,
+so per-section attribution on a single multi-section master is unexpressible — both the integrity
+guard and the preservation guard depend on it) and **`gts-atpv.40`** above.
+
+**Fixture deployment is automated and live — `gts-atpv.41`. DONE**, closed `regression=pending`, on
+TEST v0.2.5.78. `import_fixture_docx` (gate `testToken`) converts committed `.docx` bytes to a
+**native** Google Doc via **Drive v3**, verifies its own output's mimeType and throws a named
+`FixtureDocxConversionError` otherwise, and lands the file in the shared-drive TEST folder.
+`python scripts/import_gc_fixture.py` stands the fixture up from a clean checkout with no human
+step. `gcFixtureDocId` is now an **optional cache**, not required environment state. No twin
+`[TST]` — owner decision: it is test tooling, and the mimeType check lives inside the route where it
+cannot be skipped.
+
+*What it proved, including what did not work — two defects found in review, after the bead reported
+green.* (1) The route defaulted its target folder to **Drive root** and then trashes every file
+there matching the fixture name; running as `USER_DEPLOYING` against a real Drive, that could trash
+an unrelated personal file. Now defaults to `TEST_SHEET_ID`'s parent and **refuses with a named
+error** rather than falling back somewhere it would sweep by filename. (2) Fixing that immediately
+exposed a second bug: `drive.files.create failed with error: File not found: <folderId>` — the id
+named is the **parent**, not the file. The TEST folder is on a **Shared Drive**, which `DriveApp`
+resolves transparently but Drive v3 rejects without `supportsAllDrives: true`. Fixed on both
+`Files.create` and `Files.get`.
+
+The lesson is the one worth carrying: the original live verification passed *because* it wrote to
+Drive root — a personal-drive location where the flag is not needed — so "verified live" was only as
+strong as the environment it was verified against, and the route would have failed the first time it
+was pointed at the real folder. **Second instance this session**, after `gts-atpv.40`'s checker
+looking correct because the only fixture ever asserted against had a TOC. Both were convenience
+defaults standing in for the real case.
+
+**Next step, specific enough to start cold:** the owner's D1 verdict on the **corpus/docx structure**
+(not the import — that is automated now). `python scripts/import_gc_fixture.py` stands up
+`gc-master.docx`; the current instance is `1WNq9PiS_gCeKdygnmtyWLtdOLLYA32yuhmMmObAl57I`, whose first
+paragraph reads "Northlake Policy 60: SEC FX-06 heading classification precedence". Review that
+against `gc-style-test.docx`. On **approve**: land `gts-atpv.40` (worth landing on its own merits —
+it silences AC8 on every TOC-less document, corpus or not), re-run `check_document()` against
+`gc-master.docx` to confirm `AC8-stray-size` now fires, then author the remaining sections. On
+**reshape**: revise `corpus.py`'s field set and re-gate after one section.
+
+*Litter awaiting an owner call:* two fixture Docs were created in the owner's Drive **root** during
+the pre-fix verification (one trashed, one live — `1gwGgLBX4Y4fAPa45TmkXqyxTX7yCMfxnyutWGm2Q1E0`).
+The corrected route's cleanup is scoped to the TEST folder and will not reach them.
 
 **Standing blocker:** `gts-bvap` — Axiom ingest has returned 403 since 2026-09-17. Root cause
 isolated: the `axiomToken` credential itself is dead (it fails identically from a local shell, so
 redeploying will not help). Awaiting owner token rotation. Until it clears, assert on route
 responses and exported document state, never on a log event.
+
+---
+
+### Stage 3 — fixture corpus. RESTARTED AND RE-BASED on an owner-supplied master, 2026-09-20.
+
+**Status in plain language.** The fixture question is settled and the artifacts are in the repo.
+The generated master is retired; the master is now a hand-authored `.docx` the owner supplied,
+committed alongside a mapping document that says what every marker in it is for. The primary
+formatting test is a single journey over that one document with three oracles, and it needs no
+browser. Two defects block it from being honest, both now filed. UI automation is deferred to an
+epic with no children, with owner UAT granting the gate meanwhile.
+
+**Committed this session:**
+
+```
+tests/fixtures/gcformat/gc-master-formatting-test-fixture.docx   41651 B, sha256 5d04081a…4d9f9
+tests/fixtures/gcformat/gc-formatting-test-map.md                the manifest, + a corrections section
+knowledge-base/staging/gcformat-test-plan.md §1.4                this decision and its reasoning
+```
+
+**What was done and what it proved.**
+
+Ran `conform.check_document()` against the supplied master. It returns **22 violations** —
+`D4-style-font`/`-size`/`-bold`/`-alignment` across Normal and Heading 1–4 (the styles are Arial and
+the headings are RIGHT-aligned), `rule8-paragraph-spacing`, `rule10-bibliography-order` (Zulu before
+Adams), `rule11-footnote-usage`, and `broken-internal-link` for `fixture_missing_target`. Rule 11a
+behaves exactly as specified: the valid target passes, and the TOC's cached `_TocFixtureMissing*`
+entries are correctly excluded as front matter.
+
+**Two things that should have been in that list were not, and both are defects:**
+
+- `rule2-margins` — **`gts-atpv.44`, new, P0.** The master has two `w:sectPr`, one conformant and
+  one not. `replace_element` mutates the first match and returns, so section 2's margins are never
+  corrected; `check_margins` reads `doc.sections[0]`, which here is the *conformant* section, so the
+  check never fires. Mutator and checker are independently single-section, they agree with each
+  other, and both are wrong. **Neither the generated master nor `gc-style-test.docx` could have
+  surfaced this** — a generator writes one section.
+- every `AC8-stray-*` — **`gts-atpv.40`, already open, P0.** The master's TOC is a complex field, not
+  a `w:sdt`. `front_matter_paragraph_count` keys on `w:sdt`, finds none, and reports 82 of 82
+  paragraphs as front matter, so the stray-formatting scan walks an empty slice.
+  `frontmatter.front_matter_end()` gets the same document right (2739). The fixture is correct; the
+  checker is wrong.
+
+**What did not work / what was corrected.**
+
+- A first pass claimed python-docx 1.2.0 could not build comments or the first-page footer split.
+  Measured against the venv: it can — `Document.add_comment`, `Section.different_first_page_header_footer`,
+  `Section.first_page_footer` all exist. The genuine gaps are **footnotes** (no API anywhere) and
+  **tracked changes** (`w:ins`/`w:del`, no API). The generation-vs-commit argument does not rest on
+  that gap anyway; it rests on the fixture's value being that it is real Word output.
+- The obvious plan for the golden — reuse `document_export/` — **does not work**, and this is the
+  finding most likely to be re-derived by a later session if it is not written down. That pipeline's
+  run vocabulary is bold/italic/underline/strike/colour/link and its paragraph vocabulary is
+  named_style/kind/label. It carries **no font family, size, alignment, line spacing, paragraph
+  spacing, section margins or style definitions** — the properties nine of the rules mutate. A golden
+  built from it would pass while the formatter did nothing. Hence `gts-atpv.45`, a new narrow
+  `gcformat_spec/golden.py`. `document_export`'s **downloader** (`acquire_docx_by_id`) is still
+  reused and is feature-neutral.
+
+**Beads.** `gts-atpv.35` closed by substitution. New: `.44` (multi-section defect, P0), `.45`
+(golden extractor), `.46` (primary test: X1 + idempotency), `.47` (X2 golden), `.48` (deferred UI
+epic, no children). Amended: `.37` (integrity guard now asserts sha256 + marker presence + the
+pre-format 22-violation baseline, against the clone as well as the local file), `.36`
+(clone_fixture_doc must upload-and-**convert** and assert the resulting mimeType — see the
+Office-editing-mode trap), `.11` (review gate now runs against a master clone and its output
+artifact is the golden), `.12` (idempotency moved out to `.46`; entry-point coverage remains).
+
+**Next step, specific enough to start cold.** Land `gts-atpv.44` and `gts-atpv.40` — both are P0,
+both are Python-side only, neither needs a deploy, and until both land `EXPECTED_RESIDUAL` in
+`gts-atpv.46` would be freezing two defects as expected behaviour. `.44` first: add an all-matches
+mode to `replace_element` (leave the single-match default alone — six oracle-side modules import it)
+and make `check_margins` iterate `doc.sections`. Prove it by re-running `check_document()` on the
+committed master and watching `rule2-margins` appear for section 2. Then `gts-atpv.36` unblocks the
+clone route, and `.46` becomes the first end-to-end run.
 
 ---
 

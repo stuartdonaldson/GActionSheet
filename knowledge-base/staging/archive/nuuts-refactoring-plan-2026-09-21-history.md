@@ -964,3 +964,86 @@ that exist because retrofitting them out of an established repo was expensive. *
 three are to be copied into a feature repo just because they appear in the file a feature repo's
 author is reading for shape.** Where NUUTS-Shell itself has since fixed one of these (item #8,
 this pass), a feature repo copies NUUTS-Shell's fixed version, not GActionSheet's original.
+
+---
+
+## Superseded 2026-09-22 — §8 "Baseline tag and the port-forward window" (single whole-system tag)
+
+Replaced by §8 "Per-feature migration tags and the port-forward window". The superseding decision
+(owner, 2026-09-22): all refactoring work lands in `NUUTS-Shell`; `GActionSheet` keeps developing;
+each feature is migrated from its own annotated tag `nuuts-migrate/<feature>` rather than from a
+single whole-system baseline; the two trees run in parallel and post-tag `GActionSheet` changes are
+ported forward.
+
+**What was wrong with the old model.** Its load-bearing claim was *"One tag, not one per feature:
+every feature's window opens at the shell standup and closes at cutover, so per-feature baselines
+would all carry the same commit."* That is true only if `NUUTS-Shell` takes ownership of every
+feature at Phase S, which it does not — it takes them one at a time across Phases 4, 5 and 6. Under
+the old model a Format change made in this tree on the day after Phase S counted as drift for
+months before anyone owned the code it drifted from. Per-feature tags make the window start when
+ownership actually transfers.
+
+The old section's text follows verbatim.
+
+> **The problem.** Between the moment a feature's extraction starts and the moment its new repo is
+> the sole owner of that code, work continues in this tree. Anything landing in the old location
+> during that window is silently lost at cutover unless something enumerates it. Under Option B the
+> window is whole-system and open until Phase C, so the drift list is the only thing standing
+> between "work done during the migration" and "work lost at cutover".
+>
+> **This tree is NOT frozen.** Format work continues here, which is the deliberate trade: the tree
+> keeps moving, and in exchange the drift mechanism below is load-bearing from the moment Phase S
+> tagged, not prudent housekeeping for later.
+>
+> **The tag** — one annotated whole-system tag, created at the first commit of Phase S (done):
+>
+> ```bash
+> git tag -a nuuts-baseline -m "NUUTS migration baseline — everything at or before this commit ships \
+> in the initial NUUTS-Shell import; anything after is port-forward."
+> ```
+>
+> One tag, not one per feature: every feature's window opens at the shell standup and closes at
+> cutover, so per-feature baselines would all carry the same commit.
+>
+> > **Known coverage gap (recorded on `gts-4fyu`):** the tag points at commit `9538ca5`. At tag time
+> > this tree had ~77 modified/untracked paths uncommitted on `test-framework-upgrade`; none of that
+> > work is covered by `nuuts-baseline` and untracked files never appear in
+> > `git diff nuuts-baseline..HEAD` at all. Account for it explicitly at Phase C rather than trusting
+> > the diff to be complete.
+>
+> **The drift list is derived, never hand-maintained** — a hand-kept list of "things to port" is
+> wrong the first time someone forgets to append to it, and says nothing when a file is added that
+> nobody thought of.
+>
+> ```bash
+> scripts/port-forward-drift.js <feature>
+> ```
+>
+> The path list is not free-form: it is **the feature's file set as the manifest declares it**
+> (`nuuts-manifest.json`), plus its test files as the feature marker selects them (§5). If the
+> composer and the drift check disagree about what belongs to a feature, that is a defect in the
+> manifest — better found here than at compose time. One definition of a feature's extent, not two.
+>
+> **Cutover gate.** A feature's extraction is not done until the drift diff is **empty or fully
+> dispositioned**. Every entry gets one of three dispositions, recorded in the extraction bead's
+> closing comment: **replayed** (applied to the new repo; name the commit there), **superseded**
+> (the extraction already implements it differently; say how), **dropped** (deliberately not
+> carried; say why). An undispositioned entry blocks the gate. "Looks like nothing important" is not
+> a disposition.
+>
+> **Shortening the window beats managing it.** Where a feature's files *can* be frozen in this tree
+> once its extraction bead is claimed, freeze them — new work goes to the new repo from day one and
+> the drift diff stays empty by construction. Where that is not practical (Format now; Action Item
+> throughout), run the drift check at **every session close** during the window, so the list is
+> reviewed while the change is fresh rather than reconstructed from a diff months later.
+>
+> **A tag is not a branch.** The old tree keeps moving and keeps deploying; the tag only fixes the
+> point the diff is taken from. Nothing here freezes `master` or interrupts the TEST/PROD cycle.
+
+**Also superseded 2026-09-22 — §0's three-way "Where a Phase 1 bead's work lands" split.** The rule
+was: mechanism → `NUUTS-Shell`; a namespace rename over unported source → `GActionSheet`; anything
+extending the pytest suite → `GActionSheet`. The third carve-out was retired on 2026-09-22 on its
+own terms (its premise, that `NUUTS-Shell` had no harness, was already false when written). The
+second was retired by the tag model: a feature's source is migrated at a fixed commit *before* a
+rename touches it, so "a rename over unported source" is no longer a case that arises. One rule
+remains — every migration bead executes in `NUUTS-Shell`.

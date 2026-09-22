@@ -27,17 +27,58 @@ plan). `docs/suite-composition-deployment.md` is the DRAFT alignment artifact th
 |---|---|---|---|
 | **0** | Suite partition — per-feature test markers and entry points | ✅ **Done** (2026-09-21) | `gts-x16f`, `gts-pamd` — closed |
 | **2** | Action Item / shell reference measurement | ✅ **Done** (2026-09-21) | `gts-lrss` — closed |
-| **S** | Shell standup — the `NUUTS-Shell` repo and its script project | ✅ **Acceptance met** (2026-09-21) | `gts-4fyu`, `gts-3hwr` — TEST serves `?cmd=version` at v0.1.0.1; one owner step left (Script Properties) before the deploy chain runs clean end-to-end |
-| **1** | Mechanism — plugin contract, composer, namespace, registries | ⚪ **Ready to start** (deps met) | `gts-an8x`, `gts-3gw1`, `gts-qeis`, `gts-unhl`, `gts-9omu`, `gts-hcic` open; `gts-8v8w`/`gts-68vz` (route table) already closed |
-| **3** | Provenance stamp + per-feature DEV targets | ⚪ Not started — **not yet beaded** | — |
+| **S** | Shell standup — the `NUUTS-Shell` repo and its script project | ✅ **Acceptance met** (2026-09-21); **fully clean as of 2026-09-22** | `gts-4fyu`, `gts-3hwr` — TEST serves `?cmd=version` at v0.1.0.6; the Script Properties step (see below) is **done** — the "one owner step left" caveat below is superseded |
+| **1** | Mechanism — plugin contract, composer, namespace, registries | 🟡 **In progress**; **nothing Phase 1 is left in this tracker** (2026-09-22) | **Closed here:** `gts-an8x` (plugin contract), `gts-3gw1` (ADR-0030), `gts-qeis` (`build/` composer), `gts-8v8w`/`gts-68vz` (route table), `gts-gekv` (stale blocker on `gts-qeis`). **Closed in NUUTS-Shell:** `gts-unhl` → `nuuts-no8` (composer assertions), plus `nuuts-58p`/`nuuts-3db`, `nuuts-w0j`, `nuuts-b45`, `nuuts-ce3`, `nuuts-1sn`, `nuuts-06x`/`nuuts-3k3`/`nuuts-8p3` — 10 in all. **Moved to the NUUTS-Shell tracker 2026-09-22** under §8.0 rule 1, and now OPEN there: `gts-9omu` → **`nuuts-6f5`** and `gts-hcic` → **`nuuts-zzk`** (`EXP_` rename — both newly blocked on **`nuuts-ig9`**, the export-set migration, since the rename now runs over tagged, migrated source); `gts-oddb` → **`nuuts-5w7`** and `gts-sa9w` → **`nuuts-cdd`** (menu registry). The `nuuts-dk9` blocker on the menu pair is now a **real bd dependency** rather than prose — it was unrepresentable while the two ends sat in different trackers, which is what the move fixed. **Open in NUUTS-Shell, owner-blocked:** `nuuts-dk9` (port `MenuHandler.js` — shell/feature split classification) and `nuuts-rpo` (lint red, ~80 composer-pending `no-undef` refs). **Open, not owner-blocked:** `nuuts-9oz`, `nuuts-dms`, `nuuts-28j`/`nuuts-2zm`/`nuuts-bvz`/`nuuts-kd6` (P3 declined-port records). |
+| **3** | Provenance stamp + per-feature DEV targets | 🟡 **Beaded, not started** (corrected 2026-09-22 — this row read "not yet beaded", which was stale) | In the **NUUTS-Shell** tracker, labelled `phase3`: `nuuts-agz` (devTargets + feature-subset compose), `nuuts-526` (`?cmd=version` sub-app provenance), `nuuts-hkf` (dirty-tree policy), plus their `[TST]` twins `nuuts-loc`, `nuuts-dbb`, `nuuts-5zz`, `nuuts-of8`. `nuuts-6gu` is an open owner decision (DEV target provisioning model) |
 | **4** | Feature #1 — **Format** extraction | ⚪ Not started — not yet beaded | — |
 | **5** | Feature #2 — **Export** extraction | ⚪ Not started | `gts-6zed`, `gts-lxfg`, `gts-8xef`, `gts-tygg` open (pre-existing, need generalizing) |
 | **6** | Feature #3 — **Action Item** extraction | ⚪ Not started — scope now known (§3) | — |
 | **C** | Cutover — Marketplace listing repoint, drift discharge, archive this repo | ⚪ Not started | — |
 
 Critical path: **S → 1 → 3 → (4 ‖ 5) → 6 → C.** Phase 2 is done and Phase 0 is done, and the GCP
-binding that was blocking Phase S was discharged 2026-09-21 — **nothing is blocked.** Phase 1 is the
-work to pick up.
+binding that was blocking Phase S was discharged 2026-09-21 — **nothing is blocked.** Phase 1 is
+under way: the contract, the ADR and the composer landed 2026-09-21, all three in `NUUTS-Shell`
+per D7. **The composer's assertions** were tracked as `nuuts-no8` in the `NUUTS-Shell` tracker since
+2026-09-21, because `GActionSheet` has no composer to assert against; they were authored by a
+fresh-context agent against `NUUTS-Shell/docs/interfaces/plugin-contract.md` only — the
+twin-ticket / no-shared-context rule, since `gts-qeis` built the thing they assert against —
+and **`nuuts-no8` closed 2026-09-22.**
+
+#### Where a migration bead's work lands
+
+**Settled 2026-09-22 (owner). There is one rule and it has no exceptions: every migration bead
+executes in `NUUTS-Shell`.** Mechanism, namespace renames, the sub-app test surface, the migrated
+feature source — all of it. See §8.0 rule 1.
+
+This replaces the three-way per-bead split that stood here until 2026-09-22 ("mechanism there,
+renames here, tests here"). Each of its carve-outs has now been retired:
+
+- *"A namespace rename over unported source runs here."* Retired. `gts-hcic`'s `EXP_` pass now runs
+  in `NUUTS-Shell` over the exporter source **as captured at the `nuuts-migrate/export` tag**, and
+  is blocked until that migration exists. A tag makes a rename over "unported" source unnecessary —
+  the source is ported, at a fixed commit, before the rename touches it.
+- *"Anything that extends the pytest suite runs here."* Retired 2026-09-22 on its own terms — the
+  premise (`NUUTS-Shell` has no harness) was already false when it was written. `NUUTS-Shell` has
+  `pytest.ini` (`local`/`live` markers), `tests/`, `nshell_test/`, and a green
+  `pnpm run test:regression`.
+
+The `repo:` label stays on beads as a record, but for a migration bead it now reads `repo:nuuts-shell`
+in every case. **A migration bead is moved to the `nuuts-` tracker when it is claimed**, following
+the `gts-unhl` → `nuuts-no8` precedent, rather than executed from this tracker. Six were moved on
+2026-09-22:
+
+| Was (GActionSheet) | Now (NUUTS-Shell) | What it is |
+|---|---|---|
+| `gts-oddb` / `gts-sa9w` | `nuuts-5w7` / `nuuts-cdd` | Menu registry — the `nuuts-dk9` blocker is now a real bd dependency, not prose carried in a NOTES field |
+| `gts-ouak` / `gts-sha5` | `nuuts-1zj` / `nuuts-1tb` | **P1** — retire anonymous `cmd=register`. The route *and* its elevation-of-privilege note were already carried into `NUUTS-Shell/src/WebApp.js` by the whole-file port, so the finding was live in the shell with nothing in that tracker holding it |
+| `gts-9omu` / `gts-hcic` | `nuuts-6f5` / `nuuts-zzk` | `EXP_` rename — both now blocked on `nuuts-ig9` (migrate the export set at `nuuts-migrate/export`), because the rename runs over migrated, tagged source instead of over unported source here |
+
+Four Phase 5 beads (`gts-6zed`, `gts-lxfg`, `gts-8xef`, `gts-tygg`) stay in this tracker for now and
+were labelled `repo:nuuts-shell` on 2026-09-22: they are program-level, and each moves when claimed.
+
+What remains in this tree is **not** migration work: ordinary `GActionSheet` product development,
+which continues (§8.0 rule 2), with changes to an already-migrated feature's paths kept minimal and
+carried forward as drift (§8.0 rule 4, §8.2).
 
 ### What each phase delivers, and what it changes for you
 
@@ -79,19 +120,30 @@ post-deploy hooks return `unauthorized` and skip. The values are in the gitignor
 `NUUTS-Shell/local.settings.json` (freshly minted, deliberately not GActionSheet's). This does not
 gate Phase 1.
 
+> **Superseded 2026-09-22:** the owner set `WEBAPP_SECRET`/`ADMIN_SECRET` as Script Properties on
+> the new script project (verified live) — the paragraph above is the state as of 2026-09-21 and no
+> longer current. TEST now serves `?cmd=version` at `0.1.0.6`, and the deploy chain's secret-gated
+> post-deploy hooks run clean end to end. NUUTS-Shell also has a pytest harness (`pytest.ini`
+> `local`/`live` markers, `tests/`, `nshell_test/`) as of the same date — see the amendment at
+> "Where a Phase 1 bead's work lands" below, which corrected a stale premise built on the pre-harness
+> state.
+
 *Two mechanism defects were fixed during standup, both in `NUUTS-Shell/manage-deployments.js`:*
 the static-portal pipeline is now gated behind `STATIC_PORTAL_PORTED = false` (the portal is not
 ported — `doc.html`/`gcformat.html` are absent and `scripts/static-pages.js` still declares
 `projectName: 'GActionSheet'`, the PUBLISHERS.md ownership key, so publishing would have run under
 the wrong project's identity); and `extraRows` must be a `(ctx) => rows` function, not an array.
 **Whoever ports the portal owns un-gating that flag and fixing `projectName` in the same change.**
-*Implications:* this tree is **not** frozen (see §8) — work continues here, which is the deliberate
-trade that keeps Format moving. In exchange, the port-forward drift check is load-bearing from
-today, not prudent housekeeping for later. Also note the tag's coverage gap recorded on `gts-4fyu`:
-`nuuts-baseline` points at commit `9538ca5`, so the ~77 uncommitted paths on `test-framework-upgrade`
-at tag time are invisible to `git diff nuuts-baseline..HEAD`.
+*Implications:* this tree is **not** frozen (see §8.0 rule 2) — product work continues here, which
+is the deliberate trade that keeps Format moving. In exchange, the port-forward drift check is
+load-bearing from today, not prudent housekeeping for later. Also note the coverage gap recorded on
+`gts-4fyu`: `nuuts-baseline` points at commit `9538ca5`, so the ~77 uncommitted paths on
+`test-framework-upgrade` at tag time are invisible to `git diff nuuts-baseline..HEAD`. That gap is
+the shell's alone — it is exactly why §8.0 rule 3 requires each later feature's
+`nuuts-migrate/<feature>` tag to be cut deliberately over a clean tree for that feature's paths,
+rather than inherited from whatever a previous phase left behind.
 
-**Phase 1 — Mechanism. Ready to start.**
+**Phase 1 — Mechanism. In progress (contract + ADR + composer landed 2026-09-21).**
 *Delivers:* the sub-app plugin contract and its ADR, the `build/` composer (a `gas-deploy`
 `prePush` hook) and its assertions, the `EXP_`/`FMT_`/`AIT_` namespace work, and the menu registry.
 The route table with declared auth gates is already done (`gts-8v8w`).
@@ -162,7 +214,7 @@ disposition.
 | Feature | Where its code lives now | Where it is going | What changes for whoever works on it |
 |---|---|---|---|
 | **Action Item** (`AIT_`) | Everywhere — it and the shell are currently the same thing, including 37 definitions inside `WebApp.js` | Its own repo, **last** (Phase 6) | Nothing changes for a long time, then a lot changes at once. Its tests are the default marker (`feature_action`), so an unmarked new test lands here by construction. Until Phase 6, assume any file you touch may be shell, feature, or both. |
-| **Format** (`FMT_`) | `GcFormat*.js`, `gcformat.html`, `gcformat_spec/` — a clean boundary by construction | `NUUTS-Format`, **first** (Phase 4) | Development continues here in the meantime — the tree is not frozen. The cost of that is drift: every Format change made here after the `nuuts-baseline` tag must be replayed, superseded or dropped at cutover. Run `scripts/port-forward-drift.js` at session close, not at cutover. |
+| **Format** (`FMT_`) | `GcFormat*.js`, `gcformat.html`, `gcformat_spec/` — a clean boundary by construction | `NUUTS-Format`, **first** (Phase 4) | Development continues here in the meantime — the tree is not frozen. The cost of that is drift: every Format change made here after the **`nuuts-migrate/format`** tag (§8.1 — cut at Phase 4 claim time; Format is *not* based on `nuuts-baseline`) must be replayed, superseded or dropped at cutover. Run `node scripts/port-forward-drift.js format` at session close, not at cutover. |
 | **Export** (`EXP_`) | `Procedure-Exporter.js`, `ExportFolderMap.js`, `ExportProgressDialog.html`, `document_export/` | `NUUTS-Export`, **second** (Phase 5) | Its 117 tests stay excluded and unrun until Phase 5 — an accepted, tracked blind spot, not an oversight. Its beads say `GDX_`; that prefix is superseded by `EXP_` and must be amended before Phase 1 runs. |
 | **Shared Python** | `nuuts_docx/` — in-tree now, holding `ooxml.py` + `package.py` | Relocated to `NUUTS-Shell` at Phase S | Already done in-tree, so the dependency graph is correct from today rather than at cutover. Format's Python imports Export's; without this package that would become a cross-repo dependency on day one. |
 | **The suite** | One repo, feature-partitioned by marker | One suite per feature repo, plus the shell's | `pnpm run test:regression` stays the single full-suite entry point throughout; the four feature scripts are documented subset selectors, not an amendment to `H13`. |
@@ -433,12 +485,12 @@ Beads marked *(exists)* are `suite-composition.md`'s, re-used and generalized ra
 |---|---|---|---|
 | **S** | **Shell standup.** Create the `NUUTS-Shell` repo and a new Apps Script project bound to the **existing** GCP project (D7). Port the shell file set (§3) and the deploy pipeline. Relocate `nuuts_docx/`. Establish that the new project deploys and serves `?cmd=version`. First deliverable is the `nuuts-baseline` tag and the drift script (§8). | 1× `[INF]` *(gts-4fyu)*, 1× `[IMP]` *(gts-3hwr)* | — |
 | **0** | **Suite partition.** §5 in full. No source moves. **Done.** | `gts-x16f`, `gts-pamd` | — |
-| **1** | **Mechanism** — `suite-composition.md` stages 1–5, generalized from "the exporter" to "a feature": plugin contract + ADR *(gts-an8x, gts-3gw1)*, composer + assertions *(gts-qeis, gts-unhl)*, namespace *(gts-9omu, gts-hcic — **amend `GDX_`→`EXP_` before it runs**, D2)*, route registry *(gts-8v8w, gts-68vz — done)*, menu registry *(gts-oddb, gts-sa9w)*. Amend each bead's wording from exporter-specific to feature-generic. | 1× `[INF]` amendment pass + the existing beads | 0 |
+| **1** | **Mechanism** — `suite-composition.md` stages 1–5, generalized from "the exporter" to "a feature": plugin contract + ADR *(gts-an8x, gts-3gw1 — closed)*, composer *(gts-qeis — closed)* + assertions *(`nuuts-no8` — closed)*, route registry *(gts-8v8w, gts-68vz — closed)*, namespace *(`nuuts-6f5` → `nuuts-zzk`, `EXP_`, D2)*, menu registry *(`nuuts-5w7` → `nuuts-cdd`)*. **Every still-open Phase 1 bead now lives in the NUUTS-Shell tracker** (moved 2026-09-22, §8.0 rule 1). | the existing beads | 0 |
 | **2** | **Action Item / shell measurement** (§3). **Done** — `gts-lrss`, `nuuts-phase2-measurement.md`. | — | 1 |
 | **3** | **Provenance + per-feature DEV targets** (§4, D1). Sub-app SHA in the ledger and `?cmd=version`; `devTargets` in `local.settings.json`; composer learns a feature subset. Deliverable: two features deployable to two DEV targets at once. | 1× `[IMP]`, 1× `[TST]` | 1 |
-| **4** | **Feature #1 — Format** (D6). Register Format as a sub-app, stand up its DEV target, then move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
-| **5** | **Feature #2 — Export.** Register as a sub-app *(gts-6zed, gts-lxfg)*, sub-app test surface *(gts-8xef, gts-tygg)*, then move to its own repo. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
-| **6** | **Feature #3 — Action Item.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
+| **4** | **Feature #1 — Format** (D6). **First step: cut the `nuuts-migrate/format` tag here over a clean working tree for Format's paths (§8.1) — `NUUTS-Shell` migrates from the tag, not from `HEAD`.** Then register Format as a sub-app, stand up its DEV target, and move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
+| **5** | **Feature #2 — Export.** **First step: cut the `nuuts-migrate/export` tag here and migrate the export file set — `nuuts-ig9` (§8.1).** Register as a sub-app *(gts-6zed, gts-lxfg)*, sub-app test surface *(gts-8xef, gts-tygg)*, then move to its own repo. The four `gts-` beads are program-level and still in this tracker, labelled `repo:nuuts-shell`; each moves to the `nuuts-` tracker when it is claimed. The `EXP_` namespace rename runs in `NUUTS-Shell` against the tagged source, after the migration, not before it. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
+| **6** | **Feature #3 — Action Item.** **First step: cut the `nuuts-migrate/action` tag here (§8.1), and populate `action.paths` in `nuuts-manifest.json` — it is deliberately empty until this phase decides.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
 | **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. **Gate: the drift list is empty or every entry is explicitly dispositioned.** | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
 
 **The standards baseline (§9) applies at every step above that creates a repo** — Phase S, and each
@@ -465,50 +517,97 @@ its scope is defined by what is left.
 
 ---
 
-## 8. Baseline tag and the port-forward window
+## 8. Per-feature migration tags and the port-forward window
 
-**The problem.** Between the moment a feature's extraction starts and the moment its new repo is the
-sole owner of that code, work continues in this tree. Anything landing in the old location during
-that window is silently lost at cutover unless something enumerates it. Under Option B the window is
-whole-system and open until Phase C, so the drift list is the only thing standing between "work done
-during the migration" and "work lost at cutover".
+> **Rewritten 2026-09-22 (owner decision).** This section previously specified **one** whole-system
+> baseline tag on the reasoning that every feature's window opens at shell standup. That is
+> superseded by the operating model below. The prior text is in
+> `knowledge-base/staging/archive/nuuts-refactoring-plan-2026-09-21-history.md`.
 
-**This tree is NOT frozen.** Format work continues here, which is the deliberate trade: the tree
-keeps moving, and in exchange the drift mechanism below is load-bearing from the moment Phase S
-tagged, not prudent housekeeping for later.
+### 8.0 The operating model
 
-**The tag** — one annotated whole-system tag, created at the first commit of Phase S (done):
+Four rules, and everything else in this section follows from them:
+
+1. **All refactoring work lands in `NUUTS-Shell`.** Not "the mechanism lands there" — *all* of it:
+   composer, registries, namespace renames, the sub-app test surface, the migrated feature source.
+   There is no longer a category of migration work that executes in this tree. The per-bead `repo:`
+   label survives as a record of where a bead executes, but for migration beads the answer is now
+   always `repo:nuuts-shell`, and a migration bead should be **moved to the `nuuts-` tracker when it
+   is claimed** rather than worked here.
+2. **`GActionSheet` keeps developing.** This is not a frozen tree and not a read-only archive. It is
+   the product that is in production today, and feature work continues in it.
+3. **A feature is migrated from a *tag*, never from a moving `HEAD`.** Before `NUUTS-Shell` takes
+   ownership of a feature's code, this repo gets an annotated tag `nuuts-migrate/<feature>` at the
+   commit being migrated from. `NUUTS-Shell` copies that feature's file set as of that tag. From
+   that moment `NUUTS-Shell` is the **sole owner** of that code.
+4. **Parallel environments are expected, and `GActionSheet` updates are minimized.** Both trees run
+   and deploy for the whole migration. After a feature's tag, changes to that feature *in this tree*
+   are kept to what production genuinely needs, and every one of them is port-forward drift to be
+   carried across once `NUUTS-Shell` is ready.
+
+**Why tags rather than a freeze.** A freeze stops production work on a live add-on for the length of
+a multi-phase migration; a moving `HEAD` gives the migration no fixed thing to copy and no way to
+say what has changed since. A tag costs nothing, blocks nothing, and makes "what changed since we
+took this" a one-command question.
+
+### 8.1 The tags
+
+| Tag | Feature | Created | Status |
+|---|---|---|---|
+| `nuuts-baseline` | `shell` | Phase S, at `9538ca5` | **exists** — the shell's migration tag, named before this scheme; not renamed, it is load-bearing in history |
+| `nuuts-migrate/format` | `format` | Phase 4, at claim time | not yet created |
+| `nuuts-migrate/export` | `export` | Phase 5, at claim time | not yet created |
+| `nuuts-migrate/action` | `action` | Phase 6, at claim time | not yet created |
+
+Creating one is the **first** step of a feature's extraction bead, not a closing step:
 
 ```bash
-git tag -a nuuts-baseline -m "NUUTS migration baseline — everything at or before this commit ships \
-in the initial NUUTS-Shell import; anything after is port-forward."
+git tag -a nuuts-migrate/format -m "NUUTS migration base for feature 'format' — NUUTS-Shell owns \
+this file set from this commit; anything after is port-forward drift."
 ```
 
-One tag, not one per feature: every feature's window opens at the shell standup and closes at
-cutover, so per-feature baselines would all carry the same commit.
+The tag is recorded on the extraction bead the moment it is cut, with the commit SHA, so the base is
+never re-derived from "whenever we started".
 
-> **Known coverage gap (recorded on `gts-4fyu`):** the tag points at commit `9538ca5`. At tag time
+### 8.2 The drift list is derived, never hand-maintained
+
+A hand-kept list of "things to port" is wrong the first time someone forgets to append to it, and
+says nothing when a file is added that nobody thought of.
+
+```bash
+node scripts/port-forward-drift.js <feature>
+```
+
+The path list is not free-form: it is **the feature's file set as `nuuts-manifest.json` declares
+it**, plus its test files as the feature marker selects them (§5). Each feature entry also carries
+its own `baseTag`, so the diff base is per-feature. If the composer and the drift check disagree
+about what belongs to a feature, that is a defect in the manifest — better found here than at
+compose time. One definition of a feature's extent, not two.
+
+A feature whose `baseTag` is still `null` has not been migrated; the check says so and exits clean.
+There is no port-forward window open for a feature `NUUTS-Shell` does not yet own.
+
+**The check reports uncommitted work itself.** It used to diff commit-to-commit and print a prose
+reminder telling the reader to go run `git status` by hand. That reminder failed exactly as you
+would expect: on 2026-09-22 the check reported *"(empty — no committed drift since baseline)"* for
+`format` while **every file in the Format feature set was sitting untracked** — 6,652 lines,
+including the entire Format GAS implementation, invisible to a diff between two commits. Format is
+the *first* feature to extract. The mechanism built to protect the first extraction was reporting
+all-clear over 100% of what moves. It now runs `git status --porcelain` against the same pathspecs
+and reports committed and uncommitted drift as two separate, explicitly-labelled sections, and exits
+non-zero if either is non-empty.
+
+> **Known coverage gap (recorded on `gts-4fyu`):** `nuuts-baseline` points at `9538ca5`. At tag time
 > this tree had ~77 modified/untracked paths uncommitted on `test-framework-upgrade`; none of that
-> work is covered by `nuuts-baseline` and untracked files never appear in
-> `git diff nuuts-baseline..HEAD` at all. Account for it explicitly at Phase C rather than trusting
-> the diff to be complete.
+> work is covered by the tag. This is the shell's gap specifically, and the reason rule 3 above
+> exists — a per-feature tag is cut deliberately, with the working tree accounted for, rather than
+> inherited from whatever a previous phase happened to leave behind. **Do not cut a
+> `nuuts-migrate/<feature>` tag over a dirty working tree for that feature's paths.**
 
-**The drift list is derived, never hand-maintained** — a hand-kept list of "things to port" is wrong
-the first time someone forgets to append to it, and says nothing when a file is added that nobody
-thought of.
+### 8.3 Cutover gate
 
-```bash
-scripts/port-forward-drift.js <feature>
-```
-
-The path list is not free-form: it is **the feature's file set as the manifest declares it**
-(`nuuts-manifest.json`), plus its test files as the feature marker selects them (§5). If the
-composer and the drift check disagree about what belongs to a feature, that is a defect in the
-manifest — better found here than at compose time. One definition of a feature's extent, not two.
-
-**Cutover gate.** A feature's extraction is not done until the drift diff is **empty or fully
-dispositioned**. Every entry gets one of three dispositions, recorded in the extraction bead's
-closing comment:
+A feature's extraction is not done until its drift diff is **empty or fully dispositioned**. Every
+entry gets one of three dispositions, recorded in the extraction bead's closing comment:
 
 | Disposition | Meaning |
 |---|---|
@@ -518,14 +617,13 @@ closing comment:
 
 An undispositioned entry blocks the gate. "Looks like nothing important" is not a disposition.
 
-**Shortening the window beats managing it.** Where a feature's files *can* be frozen in this tree
-once its extraction bead is claimed, freeze them — new work goes to the new repo from day one and
-the drift diff stays empty by construction. Where that is not practical (Format now; Action Item
-throughout), run the drift check at **every session close** during the window, so the list is
-reviewed while the change is fresh rather than reconstructed from a diff months later.
+**Run the check at every session close** during a feature's window, so the list is reviewed while the
+change is fresh rather than reconstructed from a months-old diff. Where a feature's files *can* go
+untouched in this tree after its tag, leave them untouched — the drift diff then stays empty by
+construction, which is what rule 4's "minimize" buys.
 
-**A tag is not a branch.** The old tree keeps moving and keeps deploying; the tag only fixes the
-point the diff is taken from. Nothing here freezes `master` or interrupts the TEST/PROD cycle.
+**A tag is not a branch.** This tree keeps moving and keeps deploying; the tag only fixes the point
+the diff is taken from. Nothing here freezes `master` or interrupts the TEST/PROD cycle.
 
 ---
 
@@ -575,7 +673,7 @@ recorded.
 | 6 | Pass, documented | `nuuts-shell` dataset created 2026-09-20, referenced in `local.settings.example.json`; the *why* (257-column ceiling) now in its `docs/DESIGN.md`/`OPERATIONS.md`. |
 | 7 | Pass, **open item** | Config at `'error'`; **currently ~178 hits**, all references into feature files not yet ported (composer-pending, expected). Tracked as `nuuts-rpo` in NUUTS-Shell's tracker — an owner decision (wait for Phase 1 vs. scoped allowlist). |
 | 8 | Fixed | Was a byte-for-byte copy of GActionSheet's file including its backlog comment, which does not describe a zero-backlog repo. Comment rewritten to the real structural reason. |
-| 9 | **Structure only — no suite yet** | No pytest/Playwright harness exists. Conventions adopted in `NUUTS-Shell/CLAUDE.md` so the first `[TST]` bead has rules to follow. Not a demand to author a suite from nothing. |
+| 9 | **Pass — minimal harness built** | `docs/atdd/harness-design.md` (D1–D9, fixed 2026-09-21) plus its §9a conformance record now exist; the harness itself is `nshell_test/settings.py` + `nshell_test/client.py` + `nshell_test/outcomes.py` (ported) + `scripts/call_webapp.py` (thin CLI) + `tests/conftest.py` + one smoke test, 431 lines total. `pnpm run test:local` and `pnpm run test:regression` both run clean against the deployed TEST webapp. No Playwright tier (D4, deliberate — no UI surface exists yet). |
 | 10–14 | Fixed | `.envrc` created (venv, `clasp_config_auth`, `$DEVSTANDARD`); `bd init --prefix nuuts` run standalone; tier declared **Standard** with `docs/CONTEXT.md`/`DESIGN.md`/`OPERATIONS.md` written for the actual state; `CLAUDE.md` replaced the generator stub and states the authority order plus a "Divergences From GActionSheet" section. |
 | — | **Open nonconformance** | NUUTS-Shell has **no ADR directory at all** — Standard tier requires `/knowledge-base/adr/`. Left for the owner to action (create it, or record why not) rather than fixed silently. |
 
@@ -761,7 +859,13 @@ under a different cwd) — their evidence is code-artifact only.
 
 - `knowledge-base/staging/suite-composition.md` is a **child** of this plan: it needs a banner
   pointing here, and its stage-8 `module-decision` bead (`gts-ddhb`) should be amended to record D1
-  rather than left open re-asking the question.
+  rather than left open re-asking the question. **Banner done; the bead is deliberately still
+  open.** `gts-ddhb` is fully amended and its description ends "Closing.", but it has now been
+  force-closed twice over its open dependency `gts-tygg` (2026-09-21, and again 2026-09-22 during
+  this pass) and **reopened both times** — the 2026-09-21 reversal states plainly that the override
+  was not authorized. D1 is the substantive answer and the bead records it in full; the bead stays
+  open until `gts-tygg` resolves or the owner deliberately drops the dependency. **Do not close it
+  again without that decision** — this housekeeping line is not authority to override a dependency.
 - `docs/suite-composition-deployment.md` is a DRAFT with drift checkpoints wired as bead AC lines.
   Its Part B (three module models) is *history* now that D1 is recorded — keep the section, mark the
   choice.
