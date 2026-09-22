@@ -16,7 +16,13 @@ paragraph" notation with a same-paragraph Shift+Enter), and "formatting is unifo
 action body and every field value" surfaced as a stated property instead of arriving unannounced
 at rule 10. No rule's substance changed; rule numbers are unchanged. The pipe-separator commit
 archaeology moved to Appendix A. (Stuart Donaldson)
+**Amended:** 2026-09-15 — rules 18–20: the assignee becomes a *list*, admits a `mailto:` link and
+a People-roster name as spellings, and is always rendered back as a `mailto:` link (retiring the
+PERSON chip on the flush path). Rules 1, 2a and 3 carry inline amendment notes pointing at rule 18.
+Name→email resolution deliberately does **not** live here — it is a separate decision, ADR-0033.
+(Stuart Donaldson)
 **Relates to:** gts-qi1j (the design bead this answers), gts-tis (closed obsolete by this ADR),
+ADR-0033 (People roster — the resolver rule 18's `rosterName` production depends on),
 ADR-0022 (inline bold/italic runs own character formatting — rules 10–15 extend its run model),
 ADR-0023 (token spelling — `ACT-N:` canonical, `AI-N:` read-compatible), gts-zocq (the run
 mechanism), gts-jxrw (bare-token truncation), gts-dr8j (soft-return continuation),
@@ -55,8 +61,15 @@ destroyed on every round-trip (rules 10–15, background in Appendix C).
 ```
 actionParagraph := [inlineImage] token [assignee] actionBody [continuation*]
 token           := ("ACT" | "AI") "-" digits ":" [ \t]*
-assignee        := personChip | "@"? email [ \t]*
+assignee        := assigneeRef ( [ \t]* "," [ \t]* assigneeRef )* [ \t]*
+                    ; **Amended 2026-09-15 — rule 18:** the assignee is a non-empty
+                    ; LIST, and admits two further spellings. See rule 18.
+assigneeRef     := personChip | mailtoLink | "@"? email | rosterName
+mailtoLink      := an inline run (rule 10) whose link URL is "mailto:" emailList;
+                    the run's TEXT is the display name, the URL carries the addresses
+rosterName      := a People-roster Name or alias (ADR-0033), longest match wins
 email           := [\w.+-]+ "@" [\w-]+ ("." [a-z]{2,})+
+emailList       := email ( "," email )*
 actionBody      := text [ statusToken ]
 statusToken     := "(" [^)]* ")"        ; last such group on the HEADER LINE, per rule 4
 continuation    := SR ( fieldLine | prose )
@@ -101,12 +114,22 @@ No field is added to or removed from the parsed action record by this ADR. It re
 `isDuplicate`, `runs`. `src/ContractSchema.js` needs no change on the grammar's account; the
 `custom_fields` column (rule 9) is additive schema surface and lands outside the header line.
 
+**Amended 2026-09-15 — rule 18.** Still true of the field *set*: no field is added or removed.
+Not true of one field's *cardinality* — `assigneeEmail` now carries one or more addresses, and
+`assignee_email` stores them comma-joined. No column changes, but every consumer that reads that
+column as a single address is affected; rule 20 states the obligation.
+
 ### 3. The assignee may carry a leading `@` sigil
 
 `@jane@example.com` parses identically to `jane@example.com`. Unlike the pipe, this is a plausible
 thing for a person to type — it mirrors the chip-insertion gesture — and admitting it costs one
 optional character in the assignee production. The sigil is not stored; `assignee_email` holds the
 bare address.
+
+**Amended 2026-09-15 — rule 18.** The sigil is a property of an `assigneeRef`, not of the assignee
+as a whole: in a list, each email-form element may independently carry it. Whether `@` should also
+*relax* roster matching — letting `@Mark` match a registered `Mark Johnson` when bare `Mark` is
+deliberately not an alias — is left open by ADR-0033, not decided here.
 
 ### 4. The status token is scoped to the header line
 
@@ -498,6 +521,81 @@ direction (gts-dr8j).
 
 Delivered by **gts-us48** (`[IMP]`, `src/SyncManager.js`) and its twin **gts-iofi** (`[TST]`).
 
+### 18. The assignee is a list, and a `mailto:` link is an assignee spelling
+
+**Amended 2026-09-15.** Rule 1's original assignee production admits exactly one person in one of
+two spellings, and both limits are real. An action owned by two people has no representation at
+all. And `insertPerson` — the only way to write a PERSON chip — accepts
+`personProperties: { email }` and rejects a `name` field with HTTP 400 `INVALID_ARGUMENT`, so the
+displayed name is always whatever the Workspace directory resolves it to, never the form the team
+actually uses. A hyperlink has neither limit: `mailto:` takes a comma-separated address list, and
+its link text is free.
+
+**Rule:** `assignee` is a non-empty list of `assigneeRef`, separated by an optional comma with
+surrounding whitespace. An `assigneeRef` is a PERSON chip, a `mailto:` link, a bare
+(optionally `@`-sigilled) email, or a People-roster Name or alias (ADR-0033).
+
+Matching runs left to right from the first character after `token`: take the **longest**
+`assigneeRef` that prefixes the remaining text, consume it and any following separator, and repeat
+until a match fails. The first failure ends the list; everything from there is `actionBody`. The
+comma is therefore not load-bearing — `Stuart Chris K. review the budget` parses the same as
+`Stuart, Chris K. review the budget`. Longest-match is required, not an optimization: `Chris K.`
+and `Diane DeWitt` are multi-token, so a matcher that only ever tested one whitespace-delimited
+token could never resolve them.
+
+**A `mailto:` link contributes its whole address list**, in URL order, and its link *text* becomes
+the display name for the whole run. This is the only spelling that can express two people under
+one label.
+
+**All-or-nothing.** If any element of a comma-joined run fails to resolve, the entire assignee
+production fails and the whole span stays `actionBody`. `Stuart, Chris K. review the budget` with
+only Stuart in the roster assigns **nobody**; it does not assign Stuart and leave
+`Chris K. review the budget` as the action text. A partial assignment is wrong in a way that reads
+as correct — the same class of silent misattribution rule 6 exists to convert into a reported one.
+
+**Possessive guard.** A `rosterName` match is refused when the character immediately following it
+is an apostrophe. `Chris Knowlton's budget needs review` matches a registered Name, but the
+sentence makes Chris the subject of the work rather than its owner; without the guard the action
+text becomes `'s budget needs review` and an assignment is asserted on no evidence.
+
+**Storage.** `assignee_email` holds the resolved addresses comma-joined in matched order;
+`assignee_name` holds the display text. No column is added or renamed (rule 2a, as amended).
+
+### 19. Flush always renders the assignee as a `mailto:` link
+
+The flush path stops emitting PERSON chips. An assignee is written as a single linked run whose
+URL is `mailto:` followed by the comma-joined addresses and whose text is the display name.
+
+One representation, not two, is the point: admitting chips *and* links on the write side would
+leave the parser to decide which wins when a paragraph carries both, and would make the
+single-assignee and multi-assignee cases render differently for no reason a user could predict.
+
+**Display-name precedence**, applied when the link text is composed:
+
+1. Roster hit → the roster's `Name` column, always. The typed alias is canonicalized away.
+2. No roster hit, parsed from a `mailto:` link → the link text exactly as typed.
+3. No roster hit, parsed from a bare email or a PERSON chip → `_nameFromEmail()`.
+
+This is a decision, not a default: `assignee_name` must be a pure function of (parse result,
+roster) or it varies across syncs of an unchanged document and produces spurious doc-vs-sheet
+diffs.
+
+**This is a migration, not a no-op.** Every existing action carrying a PERSON chip is rewritten to
+a link on its next flush, losing the chip's hover card and directory affordance corpus-wide. The
+`insertPerson` call sites — `src/SyncManager.js:4726`, `src/EditorAddonCard.js:961`,
+`src/TrackerTable.js:505` — are retired or change meaning, and `TrackerTable`'s assignee cells
+become links too rather than one chip per row.
+
+### 20. `assignee_email` is a set, and every consumer must read it as one
+
+A reader that compares `assignee_email` for equality against a single address silently stops
+matching the moment the cell holds two. `assigneeEmail` is today a reader-projection narrowing
+(`src/ContractSchema.js:457`) — i.e. a filter — and must become an any-of membership test. Every
+call site enumerated off that column (notification/EPIC-E targeting, tracker rendering, export)
+is in scope for the same audit before rules 18–19 ship.
+
+Delivered by **(beads not yet created — see this ADR's Consequences, open question 3)**.
+
 ## Consequences
 
 **Positive:**
@@ -581,6 +679,48 @@ Delivered by **gts-us48** (`[IMP]`, `src/SyncManager.js`) and its twin **gts-iof
   encodable characters, not only on a plain `https://host/path`.
 - A link whose range spans a status token or the assignee is not representable, since runs cover
   `actionText` only. Such a link is truncated to the surviving range rather than preserved whole.
+
+**Amended 2026-09-15 — consequences of rules 18–20:**
+
+*Positive:*
+- An action can be owned by two people, which had no representation at all before.
+- The displayed name is the team's own form (`Diane D.`), not whatever the Workspace directory
+  resolves. That is not a cosmetic win: with two Dianes on the roster, the directory's rendering
+  of either one is exactly the ambiguity the team already works around verbally.
+- The write side collapses to one representation, so there is no chip-vs-link precedence question
+  for the parser to answer.
+- No sheet schema change. `assignee_email` and `assignee_name` absorb the new cardinality, and
+  `mailto:` links ride rule 10's existing run model rather than needing a parallel mechanism.
+
+*Negative / tradeoffs:*
+- Losing PERSON chips is a real affordance regression: no hover card, no directory resolution, no
+  click-to-profile, applied retroactively to every existing action on its next flush. The gain in
+  expressiveness is paid for corpus-wide and is not individually opt-out-able.
+- Assignee parsing becomes context-dependent for the first time. A chip or an email is
+  self-identifying; a roster name is only an assignee because of what a *different* sheet says, so
+  the same document text parses differently before and after a roster edit. ADR-0033 owns that
+  behavior, but rule 18 is where the dependency enters the grammar.
+- The stored `action_text` for a prose-upgraded action is a fragment: `Diane D. will book the room`
+  stores `will book the room`. It round-trips and re-renders correctly, but any surface that shows
+  action text *without* the assignee — notifications, exports, compact cards — shows a sentence
+  fragment unless it re-composes `name + text`.
+- Rule 18's longest-match-until-failure is measurably more work per paragraph than the current
+  single-regex assignee test, and it runs against the whole roster for every action in a sweep.
+  Bounded by roster size (tens), but it lands on the same 6-minute execution budget rule 10–15's
+  run fragmentation already taxes.
+- Rule 20's audit is the kind that fails silently when incomplete: a missed equality filter does
+  not error, it just quietly stops matching multi-assignee rows.
+
+**Open questions (rules 18–20, Proposed):**
+1. Does flush re-render a single-assignee action that currently has a correct PERSON chip, or is
+   the chip left alone until the row changes for another reason? Rule 19 as written rewrites it,
+   which makes the migration immediate and uniform but touches every document in the corpus on the
+   next sweep. A lazier rule is available and not chosen here.
+2. `TrackerTable`'s assignee cells are a different surface with different constraints from an
+   action paragraph — rule 19 conscripts them into the same representation without that having
+   been argued. Confirm or carve out.
+3. No beads exist yet for rules 18–20. The twin-ticket pair and rule 20's consumer audit need
+   creating before any of this is workable.
 
 **Resolved (2026-08-26, gts-4l1a):**
 - The shared header-line helper (rule 4's status-scoping) folds into this ADR's `[IMP]` twin —
