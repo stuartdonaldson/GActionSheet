@@ -177,6 +177,10 @@ development, so it is the one whose port-forward window most needs to be short.
 *Implications:* treat any mechanism defect found here as a **Phase 1 bug, not a Format bug**.
 Depends on GC Format test plan stages 2 and 6, and on `nuuts_docx/` already existing (it does —
 see §6, D5), because Format's Python imports Export's.
+*Per D8:* Format's capabilities must be delivered through testable server entry points — a webapp
+call with secret + document id, and a web UI where relevant — before its add-on adapter (menu
+item, universal action) is considered done. The add-on adapter is written and merged as part of
+this phase but is not exercisable until Phase C.
 
 **Phase 5 — Export extraction. Not started; beads exist but are exporter-specific.**
 *Delivers:* Export registered as a sub-app, its test surface contract, the move to its own repo —
@@ -187,6 +191,8 @@ someone knows which of those 117 tests currently pass. Nothing has run them sinc
 is real debt of unknown size; it is separable from the extraction and can be taken as a standalone
 `[INF]` at any time if the wait is judged too long. Phase 5 may run **in parallel with Phase 4**
 once Phase 3 lands — disjoint files, disjoint suites, separate DEV targets.
+*Per D8:* same rule as Phase 4 — Export's capabilities land as testable server entry points first;
+its add-on adapter (menu item, universal actions) is merged here but only exercisable at Phase C.
 
 **Phase 6 — Action Item extraction. Not started.**
 *Delivers:* the largest and last cut. Scope is set by Phase 2's measurement, not by estimate.
@@ -196,6 +202,10 @@ entangled file in the tree (37 inbound / 97 outbound, comment-stripped) and shel
 *helper*-level functions rather than one entry point — that fan-in is the real work of this phase.
 Its port-forward window is unavoidably the longest, because until the other two features move, the
 residue left in the shell **is** this feature.
+*Per D8:* same rule again — Action Item's capabilities (sync, tracker, teams, chips) must be
+reachable through testable server entry points before the menu/sidebar/card adapters that already
+exist in GActionSheet are considered ported; those adapters only operate on NUUTS-Shell after
+Phase C.
 
 **Phase C — Cutover. Not started.**
 *Delivers:* the Marketplace listing repointed at the new script project's deployment, Application
@@ -206,7 +216,15 @@ consent screen, client and granted scopes — **this was never verified.** The s
 verified it (`gts-cxgk`) was rejected by the owner on 2026-09-20 in exchange for not spending owner
 time up front. If the repoint forces re-consent or a new OAuth client, that is discovered *here*,
 with the shell repo already built. The cost is real and was accepted knowingly.
-*Gate:* the drift list is empty or **every entry is explicitly dispositioned** (§8). An
+*Per D8:* the Marketplace SDK repoint (`nuuts-9lc`, human-performed) is the single act that turns
+on NUUTS-Shell's add-on surfaces (menu, sidebar, hover/link-preview card, `universalActions`) and
+turns off GActionSheet's for users — so readiness for it is a stated preference (each feature
+working as well as possible without the add-on first, via the webapp call surface / anonymous web
+UI / NUUC-dispatcher identity web UI) with a per-feature owner waiver, not a hard mechanical block
+on Phases 4–6. Every add-on-surface test deferred under D8 runs for the first time here.
+*Gate:* the drift list is empty or **every entry is explicitly dispositioned** (§8), and
+`nuuts-9lc`'s acceptance criteria (readiness record, repoint, add-on surface smoke, existing
+installs unaffected, rollback procedure documented) are met or explicitly waived. An
 undispositioned entry at cutover is work silently lost. "Looks like nothing important" is not a
 disposition.
 
@@ -427,6 +445,13 @@ rejected and the costs accepted, is in the archived history document.
   consent screen, client and granted scopes, changing only which script project the Marketplace
   listing's deployment points at. The spike that would have established this (`gts-cxgk`) was
   rejected 2026-09-20; the risk is carried unmitigated to Phase C and D7 has no reopen trigger.
+- **D8 — webapp-first / add-on-at-Phase-C.** Every add-on entry point is a thin adapter over a
+  testable server entry point (webapp call surface, anonymous web UI, or identity-bearing web UI
+  via the NUUC dispatcher); add-on surfaces (menu, sidebar, cards, link-preview) are not exercised
+  until the Phase C Marketplace SDK repoint, because the Marketplace SDK pins those surfaces to one
+  deployment and NUUTS-Shell isn't registered in it until then. Recorded in full, with rationale
+  and consequences, in `NUUTS-Shell/knowledge-base/adr/0031-addon-surfaces-thin-adapters-activated-at-phase-c.md`
+  — cite that ADR, don't restate it here.
 
 ### 6a. The export-test debt, concretely
 
@@ -492,7 +517,7 @@ Beads marked *(exists)* are `suite-composition.md`'s, re-used and generalized ra
 | **4** | **Feature #1 — Format** (D6). **First step: cut the `nuuts-migrate/format` tag here over a clean working tree for Format's paths (§8.1) — `NUUTS-Shell` migrates from the tag, not from `HEAD`.** Then register Format as a sub-app, stand up its DEV target, and move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
 | **5** | **Feature #2 — Export.** **First step: cut the `nuuts-migrate/export` tag here and migrate the export file set — `nuuts-ig9` (§8.1).** Register as a sub-app *(gts-6zed, gts-lxfg — open)*; the sub-app test surface pair *(gts-8xef, gts-tygg)* was **closed as stale 2026-09-22**. Then move to its own repo. The two remaining `gts-` beads are program-level and still in this tracker, labelled `repo:nuuts-shell`; each moves to the `nuuts-` tracker when it is claimed. The `EXP_` namespace rename runs in `NUUTS-Shell` against the tagged source, after the migration, not before it. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
 | **6** | **Feature #3 — Action Item.** **First step: cut the `nuuts-migrate/action` tag here (§8.1), and populate `action.paths` in `nuuts-manifest.json` — it is deliberately empty until this phase decides.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
-| **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. **Gate: the drift list is empty or every entry is explicitly dispositioned.** | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
+| **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. Per D8, the gate adds: (i) the Marketplace SDK repoint to NUUTS-Shell's named PROD deployment (`nuuts-9lc`, human-performed), (ii) add-on surface smoke (menu, sidebar, hover/link-preview card, `universalActions`), (iii) every add-on-surface test that was deferred pending this phase now runs. **The repoint disables GActionSheet's add-on surfaces for users at the same moment** — readiness is therefore a preference (everything working as well as possible without the add-on first, per feature, with an owner waiver path), not just a mechanical check. **Gate: the drift list is empty or every entry is explicitly dispositioned**, and `nuuts-9lc`'s own acceptance criteria are met or waived. | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
 
 **The standards baseline (§9) applies at every step above that creates a repo** — Phase S, and each
 of Phase 4/5/6's "register X as a sub-app" `[INF]` bead. Run §9.5's conformance checklist as part of
@@ -807,7 +832,9 @@ NUUTS-Dispatch entry point and static pages, and is not registered in the Market
 That is what lets GCP permissions and full end-to-end testing be exercised without driving the
 add-on's Google Docs UI — the integration that makes the equivalent GActionSheet testing slow and
 flaky. At Phase C the Marketplace references repoint to the new URLs and script project, enabling
-the sidebar and UX from the shell.
+the sidebar and UX from the shell. **This is D8's webapp-first strategy** (§6) — see there and
+`NUUTS-Shell/knowledge-base/adr/0031-addon-surfaces-thin-adapters-activated-at-phase-c.md` for the
+full decision; not restated here.
 
 **Tier A — build now** (4+ projects, platform-generic, no domain noun): `getScriptProperties`
 (key names only), `getAuthInfo` (effective user + *granted* OAuth scopes, not the manifest's
