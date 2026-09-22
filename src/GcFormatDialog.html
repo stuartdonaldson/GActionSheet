@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>GC Format</title>
+  <style>
+    /* Google-Docs-dialog idiom, matching ExportProgressDialog.html rather than
+       the external portal's card look — this renders inside the document, so it
+       should read as part of Docs, not as an embedded web app. */
+    body {
+      font-family: Arial, sans-serif;
+      margin: 0;
+      padding: 16px;
+      padding-bottom: 30px;
+      color: #202124;
+      font-size: 13px;
+    }
+    p.sub { color: #5f6368; margin: 0 0 12px; }
+    h2 { font-size: 13px; margin: 0 0 6px; }
+
+    button {
+      font-size: 0.95rem;
+      padding: 9px 15px;
+      border: none;
+      border-radius: 6px;
+      background: #1a73e8;
+      color: white;
+      cursor: pointer;
+    }
+    button:disabled { background: #c7c7c7; cursor: default; }
+    button.secondary { background: #f1f3f4; color: #202124; }
+
+    .grp { margin-bottom: 12px; }
+    .grp > h2 {
+      font-size: 11px; margin: 0 0 5px; color: #5f6368; font-weight: bold;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .grp > h2 .note { font-weight: normal; text-transform: none; letter-spacing: 0; }
+
+    .op {
+      display: flex; gap: 8px; align-items: baseline;
+      padding: 6px 9px; margin-bottom: 4px;
+      border: 1px solid #e0e0e0; border-radius: 6px; background: #fbfcfe;
+    }
+    .op.locked { background: #fff; border-style: dashed; }
+    .op.locked input { opacity: .5; }
+    .op input { flex: none; position: relative; top: 2px; }
+    .op .body { flex: 1 1 auto; min-width: 0; }
+    .op label { font-weight: bold; cursor: pointer; display: block; }
+    .op .opdesc { color: #5f6368; font-size: 11.5px; margin-top: 2px; line-height: 1.4; }
+    .op .tag {
+      flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+      border: 1px solid #e0e0e0; color: #5f6368; background: #fff; white-space: nowrap;
+    }
+    .op .tag.applied { color: #0d652d; background: #e6f4ea; border-color: #b7e1c4; }
+    .op .tag.warn { color: #7a5b00; background: #fef7e0; border-color: #f2d888; }
+    .op .tag.danger { color: #a50e0e; background: #fce8e6; border-color: #f5c4c0; }
+    .op .tags { flex: none; display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
+
+    .actions { margin-top: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .actions .selectall { color: #5f6368; display: flex; align-items: center; gap: 5px; }
+    .actions .spacer { margin-left: auto; }
+
+    #stageList { list-style: none; margin: 12px 0 0; padding: 0; }
+    #stageList li { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
+    .stageIcon { width: 16px; text-align: center; color: #5f6368; }
+
+    #ruleList { list-style: none; margin: 10px 0 0; padding: 8px 10px; border-top: 1px solid #e8eaed; }
+    #ruleList li {
+      display: flex; align-items: baseline; gap: 8px; padding: 2px 0;
+      font-size: 12px; color: #5f6368;
+    }
+    #ruleList .ruleLabel { flex: 1 1 auto; min-width: 0; }
+    #ruleList .ruleCount {
+      flex: none; font-variant-numeric: tabular-nums; color: #202124; font-weight: bold;
+      min-width: 1.4em; text-align: right;
+    }
+    #ruleList li.pending { color: #9aa0a6; }
+    #ruleList li.pending .ruleCount { color: #9aa0a6; font-weight: normal; }
+
+    .panel { margin-top: 14px; padding: 11px 13px; border-radius: 8px; border: 1px solid #e0e0e0; background: #fff; }
+    .panel.ok { border-color: #b7e1c4; background: #e6f4ea; }
+    .panel.err { border-color: #f5c4c0; background: #fce8e6; color: #a50e0e; }
+    .panel ul { margin: 6px 0 0; padding-left: 18px; }
+
+    .spinner {
+      display: inline-block; width: 12px; height: 12px;
+      border: 2px solid #e0e0e0; border-top-color: #1a73e8; border-radius: 50%;
+      animation: spin .7s linear infinite; vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .hidden { display: none !important; }
+    #versionFooter {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      padding: 4px 16px; font-size: 0.72rem; color: #9aa0a6;
+      background: #f8f9fa; border-top: 1px solid #e8eaed; text-align: right;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="view-loading">
+    <p class="sub"><span class="spinner"></span> Loading the formatting options…</p>
+  </div>
+
+  <div id="view-choose" class="hidden">
+    <p class="sub" id="scopeNote"></p>
+    <div id="opsList"></div>
+    <div class="actions">
+      <button id="runBtn">Run GC Format</button>
+      <button class="secondary" id="dryRunBtn">Preview (dry run)</button>
+      <label class="selectall"><input type="checkbox" id="allBox"> select all</label>
+      <button class="secondary spacer" id="cancelBtn">Cancel</button>
+    </div>
+  </div>
+
+  <!-- One-way transition: once Run/Preview is pressed the checkbox screen is gone for
+       the rest of this dialog's life. There is nothing to go back and reselect
+       mid-run, and the reason the old popup appeared to "lose" a finished run was
+       precisely a return to the checkbox screen (gts-1po4). -->
+  <div id="view-run" class="hidden">
+    <p class="sub"><span id="progressSpinner" class="spinner"></span> <span id="progressMsg">Running GC Format…</span></p>
+    <ul id="stageList"></ul>
+    <ul id="ruleList"></ul>
+  </div>
+
+  <div id="resultPanel" class="panel hidden"></div>
+
+  <div id="view-error" class="panel err hidden"></div>
+
+  <div class="actions" id="doneRow" style="display:none">
+    <button class="secondary spacer" id="closeBtn">Close</button>
+  </div>
+
+  <div id="versionFooter"><?= buildVersion ?></div>
+
+  <script>
+    // Handed in by GcFormat.js's menuGcFormatActiveDoc. `range` is the contract §3
+    // selection descriptor captured at menu-click time (null when nothing was selected) —
+    // this dialog never inspects its contents, it only counts elements for the scope note
+    // and passes it back opaquely on every run call.
+    var DOC_ID = <?!= JSON.stringify(docId) ?>;
+    var RANGE  = <?!= JSON.stringify(range) ?>;
+
+    // NOTE FOR FUTURE EDITORS (gts-atpv.17/.28, ADR-0032): there is deliberately no picker
+    // row, no group, no operation id, no label and no stage-ordering rule anywhere in this
+    // file. This dialog is add-on-bound code and therefore runs at the Marketplace-PINNED
+    // deployment version; anything hardcoded here goes stale the moment the server grows a
+    // new row or operation, and un-staling it would cost an Application Configuration bump.
+    // The catalog comes from gcFmtDialogGetContext and the stage plan from gcFmtDialogRunStage,
+    // both of which read the CURRENT WebApp deployment. Adding a row must stay a server-only
+    // change (GcFormatRules.js's _GC_FORMAT_PICKER_ROWS/_GC_FORMAT_PICKER_GROUPS) — if you
+    // find yourself about to type a row id or an `operations` array here, that is the signal
+    // the design has been broken, not that a shortcut is needed.
+    var pickerRows = [];     // [{id,group,operations,ruleIds,label,desc,locked?,scopeTag?,hazard?}]
+    var pickerGroups = [];   // [{id,label,note}] in display order — server-supplied
+    var savedOperations = [];
+    var ruleLabels = {};     // {ruleId: phrase} — server-supplied (gts-v4d7), see gcFmtDialogGetContext
+
+    var $ = function (id) { return document.getElementById(id); };
+    function show(el)  { el.classList.remove('hidden'); }
+    function hide(el)  { el.classList.add('hidden'); }
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+      });
+    }
+    function closeDialog() {
+      // The whole close story, for the whole dialog. Nothing to signal to another window,
+      // no handle to poll, no postMessage to miss — the failure mode the launcher/popup
+      // pair had (gts-atpv.17 header in GcFormat.js) is not expressible here.
+      try { google.script.host.close(); } catch (err) { /* not hosted (local render) */ }
+    }
+
+    function fatal(message) {
+      hide($('view-loading')); hide($('view-choose')); hide($('view-run'));
+      $('view-error').innerHTML = '<h2>GC Format is unavailable</h2><p>' + esc(message) + '</p>';
+      show($('view-error'));
+      $('doneRow').style.display = 'flex';
+    }
+
+    /* ---------------- checkbox screen ---------------- */
+
+    function renderOperations() {
+      var selCount = RANGE && RANGE.elements ? RANGE.elements.length : 0;
+      // The scope note names the rangeScoped rows by whatever the server called them, so it
+      // stays true if that set ever changes. A row is rangeScoped when the server marked it
+      // `scopeTag: true` (gts-atpv.28) — the same per-row flag drives both this sentence and
+      // each row's own "selection"/"whole doc" tag below.
+      var scoped = pickerRows.filter(function (r) { return r.scopeTag && !r.locked; })
+                             .map(function (r) { return r.label; });
+      var scopedText = scoped.length ? scoped.join(', ') : 'No row';
+      $('scopeNote').textContent = RANGE
+        ? scopedText + ' will apply to your selection (' + selCount + ' item' +
+          (selCount === 1 ? '' : 's') + ', captured when you opened this dialog). ' +
+          'Everything else always applies to the whole document.'
+        : 'Nothing was selected, so ' + scopedText.toLowerCase() +
+          ' will apply to the whole document. Everything else always does.';
+
+      $('opsList').innerHTML = pickerGroups.map(function (g) {
+        var rowsInGroup = pickerRows.filter(function (r) { return r.group === g.id; });
+        if (!rowsInGroup.length) return '';
+        return '<div class="grp"><h2>' + esc(g.label) +
+          (g.note ? ' <span class="note">— ' + esc(g.note) + '</span>' : '') + '</h2>' +
+          rowsInGroup.map(renderRow).join('') + '</div>';
+      }).join('');
+    }
+
+    function renderRow(row) {
+      // A row is pre-checked as "applied last run" only when EVERY operation it contributes
+      // was part of the document's last saved selection — a row that only partially ran is
+      // not honestly "applied". With no run history at all, everything starts checked
+      // (same convention the flat catalog used).
+      var appliedLastRun = !!row.operations.length &&
+        row.operations.every(function (op) { return savedOperations.indexOf(op) !== -1; });
+      var checked = row.locked || appliedLastRun || !savedOperations.length;
+      var tags = '';
+      if (row.scopeTag) tags += '<span class="tag">' + (RANGE ? 'selection' : 'whole doc') + '</span>';
+      if (row.locked) tags += '<span class="tag">always on</span>';
+      if (row.hazard) tags += '<span class="tag ' +
+        (row.hazard === 'deletes text' ? 'danger' : 'warn') + '">' + esc(row.hazard) + '</span>';
+      if (appliedLastRun && !row.locked) tags += '<span class="tag applied">Applied last run</span>';
+      return '<div class="op' + (row.locked ? ' locked' : '') + '">' +
+        '<input type="checkbox" id="row_' + esc(row.id) + '" ' +
+          (checked ? 'checked' : '') + (row.locked ? ' disabled' : '') + '>' +
+        '<div class="body">' +
+          '<label for="row_' + esc(row.id) + '">' + esc(row.label) + '</label>' +
+          (row.desc ? '<div class="opdesc">' + esc(row.desc) + '</div>' : '') +
+        '</div>' +
+        '<div class="tags">' + tags + '</div>' +
+      '</div>';
+    }
+
+    /**
+     * The request's `operations` are DERIVED (gts-atpv.28 AC2), never picked directly: the
+     * union of every CHECKED row's own `operations` array. A locked row (only 'strip' today)
+     * contributes an empty array and is never read here — its effect (the direct-formatting
+     * strip) already rides inside 'format' via the rows that declare it (AC4/AC2 on
+     * gts-atpv.30: the strip is not independently omissible because no row lets the caller
+     * select 'document_styles' or an in-paragraph 'format' rule without it).
+     */
+    function derivedOperations() {
+      var opSet = {};
+      pickerRows.forEach(function (row) {
+        if (row.locked) return;
+        var el = $('row_' + row.id);
+        if (!el || !el.checked) return;
+        row.operations.forEach(function (op) { opSet[op] = true; });
+      });
+      return Object.keys(opSet);
+    }
+
+    /* ---------------- run (gts-v4d7: one gc_format_run call + live polling) ---------------- */
+
+    var POLL_INTERVAL_MS = 2000; // A1 holds (gts-v4d7): google.script.run straight to a
+                                  // cheap add-on function reading CacheService — no HTTP hop,
+                                  // so 2s is affordable (contrast: a webapp-route poll would
+                                  // cost an add-on invocation + UrlFetchApp round trip each
+                                  // time, and would need a longer interval).
+    var pollTimer = null;
+    var lastStages = [];         // [{id,label}] — from the first progress snapshot / response
+
+    function ruleLabel(ruleId) { return ruleLabels[ruleId] || ('rule ' + ruleId); }
+
+    function drawStages(stages, activeIndex, failedIndex) {
+      lastStages = stages || lastStages;
+      $('stageList').innerHTML = lastStages.map(function (s, i) {
+        var icon = i === failedIndex ? '&#10007;'
+                 : i < activeIndex ? '&#10003;'
+                 : i === activeIndex ? '<span class="spinner" style="width:10px;height:10px;border-width:2px"></span>'
+                 : '&middot;';
+        return '<li><span class="stageIcon" id="stageIcon_' + i + '">' + icon + '</span>' +
+               '<span>' + esc(s.label) + '</span></li>';
+      }).join('');
+    }
+
+    /**
+     * Renders the live per-rule progress list from a `ruleProgress` map
+     * ({ruleId: count}) — the user-facing ask this bead exists for: a list of each rule that
+     * has run so far, its human phrase, and how many times it applied, updating live as more
+     * arrive. Rules not yet reached are not listed at all (nothing to show yet) rather than
+     * pre-listing every possible rule at 0 — the operations actually selected determine which
+     * rule ids can ever appear, and _GC_FORMAT_RULE_LABELS covers ids from every operation, not
+     * just the ones this run selected.
+     */
+    function drawRuleProgress(ruleProgress) {
+      var ids = Object.keys(ruleProgress || {});
+      if (!ids.length) { $('ruleList').innerHTML = ''; return; }
+      $('ruleList').innerHTML = ids.map(function (id) {
+        return '<li><span class="ruleLabel">' + esc(ruleLabel(id)) + '</span>' +
+               '<span class="ruleCount">' + esc(ruleProgress[id]) + '</span></li>';
+      }).join('');
+    }
+
+    function stopPolling() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    function startPolling(opId, activeStageIndex) {
+      stopPolling();
+      pollTimer = setInterval(function () {
+        google.script.run
+          .withSuccessHandler(function (resp) {
+            if (!resp || resp.ok !== true || !resp.found) return; // nothing new yet — keep polling
+            var p = resp.progress;
+            if (p.stages && p.stages.length) drawStages(p.stages, p.stageIndex);
+            drawRuleProgress(p.ruleProgress);
+          })
+          .withFailureHandler(function () { /* a poll failure is not the run's own outcome — ignored */ })
+          .gcFmtDialogPollProgress(opId);
+      }, POLL_INTERVAL_MS);
+    }
+
+    function renderResult(dryRun, applied, findings, operations) {
+      show($('resultPanel'));
+      $('resultPanel').className = 'panel ok';
+      var findingLines = (findings || []).map(function (f) {
+        return '<li>' + esc(f.rule) + ': ' + esc(f.message) + '</li>';
+      }).join('');
+      $('resultPanel').innerHTML =
+        '<h2>' + (dryRun ? 'Preview complete' : 'Done') +
+          ((operations || []).length ? ' — ran: ' + esc(operations.join(', ')) : '') + '</h2>' +
+        (findingLines ? '<h2>Findings</h2><ul>' + findingLines + '</ul>' : '');
+      drawRuleProgress(applied);
+    }
+
+    /**
+     * Partial-failure record (gts-v4d7): "these rules completed, these did not" — replaces
+     * the old all-or-nothing "Nothing was changed by this stage" message. `applied` is
+     * whatever gc_format_run's response (or the last progress snapshot) recorded before the
+     * failing stage, rendered through the same drawRuleProgress list the success path uses, so
+     * a failure and a success look like the same kind of record at different lengths.
+     */
+    function renderFailure(stageLabel, message, applied) {
+      $('progressSpinner').classList.add('hidden');
+      $('progressMsg').textContent = 'Failed at: ' + stageLabel;
+      show($('resultPanel'));
+      $('resultPanel').className = 'panel err';
+      $('resultPanel').innerHTML = '<h2>Failed — ' + esc(stageLabel) + '</h2><p>' + esc(message) + '</p>';
+      drawRuleProgress(applied);
+      $('doneRow').style.display = 'flex';
+    }
+
+    function run(dryRun) {
+      var operations = derivedOperations();
+      if (!operations.length) {
+        $('scopeNote').textContent = 'Choose at least one item first.';
+        return;
+      }
+
+      hide($('view-choose'));
+      show($('view-run'));
+      $('progressSpinner').classList.remove('hidden');
+      $('progressMsg').textContent = (dryRun ? 'Previewing' : 'Running') + ' GC Format…';
+      $('stageList').innerHTML = '';
+      $('ruleList').innerHTML = '';
+      lastStages = [];
+
+      // Generated here, not server-side: this dialog needs the id BEFORE gcFmtDialogRun
+      // returns (that call can block for the whole run) so polling can start immediately in a
+      // second, concurrent google.script.run call. See gcFmtDialogRun's own header.
+      var opId = 'gcfmt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+
+      startPolling(opId);
+
+      google.script.run
+        .withSuccessHandler(function (resp) {
+          stopPolling();
+          if (!resp) {
+            renderFailure('GC Format', 'The GC Format service did not respond.', {});
+            return;
+          }
+          if (resp.ok !== true) {
+            if (resp.stages && resp.stages.length) {
+              var failedIdx = resp.stages.findIndex(function (s) { return s.id === resp.failedStage; });
+              drawStages(resp.stages, failedIdx, failedIdx);
+            }
+            var failedLabel = (lastStages.filter(function (s) { return s.id === resp.failedStage; })[0] || {}).label
+              || resp.failedStage || 'GC Format';
+            renderFailure(failedLabel, resp.error || 'The GC Format service rejected the request.',
+                          resp.applied || {});
+            return;
+          }
+          if (resp.stages && resp.stages.length) drawStages(resp.stages, resp.stages.length);
+          $('progressSpinner').classList.add('hidden');
+          $('progressMsg').textContent = dryRun ? 'Preview complete.' : 'Done.';
+          renderResult(dryRun, resp.applied, resp.findings, resp.operations);
+          if (!dryRun) savedOperations = operations; // mirrors the server's own save (AC6)
+          $('doneRow').style.display = 'flex';
+        })
+        .withFailureHandler(function (err) {
+          stopPolling();
+          renderFailure('GC Format', (err && err.message) ? err.message : String(err), {});
+        })
+        .gcFmtDialogRun({
+          docId: DOC_ID, operations: operations, range: RANGE, dryRun: !!dryRun, opId: opId
+        });
+    }
+
+    /* ---------------- wiring ---------------- */
+
+    $('runBtn').addEventListener('click', function () { run(false); });
+    $('dryRunBtn').addEventListener('click', function () { run(true); });
+    $('cancelBtn').addEventListener('click', closeDialog);
+    $('closeBtn').addEventListener('click', closeDialog);
+    $('allBox').addEventListener('change', function (e) {
+      pickerRows.forEach(function (row) {
+        if (row.locked) return;
+        var el = $('row_' + row.id);
+        if (el) el.checked = e.target.checked;
+      });
+    });
+    google.script.run
+      .withSuccessHandler(function (ctx) {
+        if (!ctx || ctx.ok !== true) {
+          fatal((ctx && ctx.error) || 'Could not load the formatting options.');
+          return;
+        }
+        if (!ctx.pickerRows || !ctx.pickerRows.length) {
+          fatal('This build reports no formatting options.');
+          return;
+        }
+        pickerRows = ctx.pickerRows;
+        pickerGroups = ctx.pickerGroups || [];
+        savedOperations = ctx.savedOperations || [];
+        ruleLabels = ctx.ruleLabels || {};
+        renderOperations();
+        hide($('view-loading'));
+        show($('view-choose'));
+      })
+      .withFailureHandler(function (err) {
+        fatal((err && err.message) ? err.message : String(err));
+      })
+      .gcFmtDialogGetContext(DOC_ID);
+  </script>
+</body>
+</html>

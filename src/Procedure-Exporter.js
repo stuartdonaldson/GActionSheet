@@ -1406,7 +1406,7 @@ function getDriveComments_(fileId, out) {
     const response = DriveV3.Comments.list(fileId, {
       fields:
         'nextPageToken,comments(' +
-        'id,content,createdTime,modifiedTime,resolved,deleted,anchor,' +
+        'id,content,createdTime,modifiedTime,resolved,deleted,anchor,assigneeEmailAddress,' +
         'author(displayName,photoLink),' +
         'quotedFileContent(mimeType,value),' +
         'replies(id,content,createdTime,modifiedTime,deleted,author(displayName,photoLink))' +
@@ -1424,6 +1424,7 @@ function getDriveComments_(fileId, out) {
         modified_at: c.modifiedTime || null,
         resolved: c.resolved === true,
         content: c.content || '',
+        assignee: c.assigneeEmailAddress || null,
         quoted_text: c.quotedFileContent?.value || null,
         quoted_mime_type: c.quotedFileContent?.mimeType || null,
         drive_anchor: c.anchor || null,

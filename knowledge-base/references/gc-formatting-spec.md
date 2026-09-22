@@ -1,170 +1,358 @@
 # GC Formatting Specification — Current Implemented State
 
-Concise, current-state specification of what `gcformat_spec/` (the executable oracle, split out
-of the original `document_format/` POC at gts-atpv.33) actually enforces, reconciled against the
-source standard it implements (GC Procedure 02-01, reproduced in full at the bottom). This is
-**not** a decision log — `knowledge-base/staging/gc-formatting.md` already has that, with dates
-and rationale for how each value got picked. This document is the thing to diff against a future
-revision of GC Procedure 02-01, or to hand to the Governance Committee as a proposed replacement
-for the ambiguous parts of it. Update it whenever a rule below changes; each module's own
-docstring should point here rather than restate this content.
+Declarative specification of what the GC Format rule set enforces, across both implementations:
+the Python docx oracle (`gcformat_spec/`, mutation logic in `document_format/archive/`) and the
+live Google Docs implementation (`src/GcFormatRules.js`, `src/WebApp.js`, epic `gts-atpv`). The
+two are kept in sync by policy; where they diverge that is a bug in one of them, not an
+intentional split, unless a rule below says otherwise.
 
-**Source of truth for values:** if this document and the code disagree, the code
-(`gcformat_spec/styles.py`, `classify.py`, `strip.py`, `cleanup.py`, `frontmatter.py`,
-`geometry.py`, `report.py`, `conform.py`; the archived POC's mutation logic lives in
-`document_format/archive/`) is correct and this document is stale — fix this document.
+**Source of truth for values:** if this document and the code disagree, the code is correct and
+this document is stale — fix this document. Python: `gcformat_spec/styles.py`, `classify.py`,
+`strip.py`, `cleanup.py`, `frontmatter.py`, `geometry.py`, `report.py`, `conform.py`. GAS:
+`src/GcFormatRules.js`, `src/WebApp.js`.
+
+**Not a decision log.** `knowledge-base/staging/gc-formatting.md` has dates and rationale for how
+each value got picked. This document states current rules only; where a rule needs rationale to
+be usable (why a gap was resolved a particular way), that rationale is in §Rationale, not inline.
+
+**Provenance tags**, used after each rule: `(GC 02-01)` — a direct requirement of the source
+standard (reproduced in full at the bottom). `(House Style)` — this tool's resolution of a gap
+GC 02-01 leaves open; not derived from the standard.
 
 ---
 
-## Where GC Procedure 02-01 is ambiguous or incomplete
-
-The source standard (§Rule source, bottom of this file) is eleven sentences describing a visual
-result. It does not say: how "double-spaced between paragraphs" is achieved (blank lines vs.
-paragraph spacing, and how much); what happens to Heading 1/Heading 2 (styles Word itself defines,
-that GC 02-01 doesn't mention at all); what color headings should be; whether headings are
-centered; how to handle a document's front matter (title page, table of contents) versus its
-body; or what "titles" (rule 6) means structurally versus a heading level. Every rule below that
-isn't a direct quote of GC 02-01 is this tool's resolution of one of those gaps — flagged
-inline as **(house style, not in GC 02-01)**.
-
 ## Rules
 
-**1 — Title (centered, bold).** Deferred — out of scope for this tool (see plan's Scope section).
-Not enforced.
+**1 — Title.** `(GC 02-01)` Centered, bold. Deferred — out of scope for this tool. Not enforced.
 
-**2 — Margins.** 1" top, 1" bottom, 0.75" left, 0.75" right. Enforced unconditionally on the
-document's `sectPr`/`pgMar`. (`geometry.py apply_margins`)
+**2 — Margins.** `(GC 02-01)` 1" top/bottom, 0.75" left/right. Whole-document, unconditional.
+(`geometry.py apply_margins`)
 
-**3 — Left-justified, ragged right.** Enforced via the `Normal` style (no `w:jc` override left in
-place by the strip below); this is the default absent an explicit centering/justification value,
-so no separate positive enforcement exists beyond the strip removing any direct override.
+**3 — Body alignment.** `(GC 02-01)` Left-justified, ragged right. Enforced by resetting the
+`Normal` style's alignment to inherited default (no `w:jc` override) and stripping any direct
+override on body paragraphs.
 
-**4 — Headings bold.** All four heading levels (Heading 1–4) are forced bold, at both the
-paragraph style and its linked character style (`HeadingNChar` — Word's Styles-pane/Quick-Style
-display and some rendering paths read the character style, not just the paragraph style; a
-paragraph-only fix is incomplete, discovered 2026-09-11).
+**4 — Heading weight.** `(GC 02-01)` Headings 1–4 bold, at both the paragraph style and its linked
+character style (`HeadingNChar`).
 
-**4a — Heading color: black *(house style, not in GC 02-01)*.** All four heading levels forced to
-literal `000000`, with any `w:themeColor`/`w:themeTint`/`w:themeShade` attribute removed outright
-— color resolution prefers the theme reference over `w:val` when both are present, so leaving the
-theme attributes would keep rendering the original theme accent color (usually a blue "accent1")
-in any app that resolves themes, defeating the override. Same fix applies to both the paragraph
-style and its linked char style.
+**4a — Heading color: black.** `(House Style)` Headings 1–4's **style definition** forced to
+literal black (`000000`), with any theme-color reference (`w:themeColor`/`w:themeTint`/
+`w:themeShade`) removed. Applies to both the paragraph style and its linked character style.
+Style-level only — see "Manually-applied color" below for why this does not touch direct/run-level
+color.
 
-**4b — Headings centered *(house style, not in GC 02-01)*.** All four heading levels centered
-(`w:jc="center"`).
+**4b — Heading alignment.** `(House Style)` Headings 1–4 centered.
 
-**5 — Body text: 12pt Times New Roman.** Enforced via the `Normal` style definition, then made to
-actually govern by stripping direct run-level `w:rFonts`/`w:sz`/`w:szCs` everywhere the strip
-applies (see §7/8 below for what's excluded from the strip).
+**4c — Heading indent.** `(House Style, 2026-09-22)` Headings 1–4 are never indented — both
+paragraph indent (`indentStart`) and first-line indent (`indentFirstLine`) forced to 0, whether set
+on the `Heading N` style definition itself or as a direct per-paragraph override (e.g. a manual
+"Increase indent"). Body text (`Normal`) indent is untouched by this rule.
 
-**6 — Titles: 13–14pt Times New Roman.** Interpreted as Heading 3 (14pt) / Heading 4 (13pt) —
-paragraphs matching a textual heading pattern (see below) or already at that direct size. GC 02-01
-never defines "titles" structurally; this tool's structural reading is: Heading 3 = a
-`<Authority> Policy ##:` line; Heading 4 = a `<Authority> Procedure ##-##` line; a paragraph at
-exactly 14pt/13pt direct size with no such pattern falls back to the same classification by size
-alone. Pattern outranks size when they conflict.
+**5 — Body text.** `(GC 02-01)` 12pt Times New Roman, enforced via the `Normal` style and by
+stripping direct run-level `w:rFonts`/`w:sz`/`w:szCs` (see "Direct-formatting strip" below).
 
-**6a — Heading 1/Heading 2 sizing *(house style, not in GC 02-01)*.** GC 02-01 says nothing about
-Heading 1/Heading 2 (Word built-ins one level structurally above rule 6's "titles"). Forced to
-16pt (Heading 1) / 15pt (Heading 2) — a house-style default chosen for a sensible size step above
-Heading 3's 14pt, not derived from the standard. (An earlier session decision preserved each
-source document's own existing Heading 1/2 size instead of forcing one; overridden the same day in
-favor of a consistent forced value — see the plan's decision log for that history if it matters.)
+**6 — Title sizing.** `(GC 02-01)` 13–14pt Times New Roman. Structural reading: Heading 3 = 14pt,
+Heading 4 = 13pt. Classified by textual pattern first (Heading 3 = `<Authority> Policy ##:` line;
+Heading 4 = `<Authority> Procedure ##-##` line), falling back to classification by direct size
+alone when no pattern matches.
 
-**6b — Heading classification precedence.** Textual pattern always outranks direct font size when
-they conflict (e.g. a Policy-pattern line at 13pt still becomes Heading 3, not Heading 4). Applied
-wherever the pattern is seen in the body; no section-boundary detection.
+**6a — Heading 1/2 sizing.** `(House Style)` 16pt (Heading 1) / 15pt (Heading 2).
 
-**7 — Single-spaced within a paragraph.** `w:line="240" w:lineRule="auto"` on the `Normal` style
-(and every heading style, which all inherit spacing behavior the same way).
+**6b — Classification precedence.** `(House Style)` Textual pattern always outranks direct font
+size when they conflict. Applied wherever the pattern occurs in the body; no section-boundary
+detection.
 
-**8 — Double-spaced between paragraphs.** Interpreted as paragraph `w:spacing w:after` on the
-`Normal` style (and headings) — 240 twips (12pt, one extra line's worth) — rather than literal
-blank paragraphs, which rule 8's own "between... sections with headings" wording already implies
-paragraph spacing (a blank paragraph can't sit *between* a heading and the text after it in the
-way this phrase describes). **Value history:** briefly bumped to 480 twips (24pt) on 2026-09-11
-after a small test fixture read as too subtle; reverted to 240 (12pt) the same day after review of
-a real production document showed 12pt was in fact correct there.
+**6c — List content is never classified.** `(House Style, 2026-09-21)` A paragraph belonging to a
+list — numbered or bulleted — is never reclassified by rule 6/6b, even when its text alone would
+match the Policy/Procedure pattern or the 13/14pt size fallback. A list's number/bullet is
+Docs/Word-generated metadata, not part of the paragraph's own text, so a coincidental pattern match
+inside a list item (e.g. a list documenting "Northlake Policy 07: ...") must not turn that list
+item into a Heading 3/4.
 
-**8b — Numbered-list spacing *(house style, not in GC 02-01, added 2026-09-11)*.** No
-after-spacing between consecutive items of the same numbered list (`w:after="0"`); the last item
-of a list gets standard after-spacing (rule 8's 240 twips), same as any other paragraph followed by
-the next. Scope is numbered lists only (`numFmt` decimal/decimalZero/lowerRoman/upperRoman/
-lowerLetter/upperLetter/ordinal/ordinalText/cardinalText) — bulleted lists are untouched, left to
-whatever spacing their paragraph style already gives them. "Same list" means the same `w:numId` on
-adjacent paragraphs; a different numbered list starting immediately after another still gets
-standard spacing at the boundary — a numId change is a real break between two lists, not a
-continuation. A document with no `word/numbering.xml` part, or one that defines no numeric levels
-at all, is a no-op. (`lists.py apply_numbered_list_spacing`)
+**7 — Line spacing within a paragraph.** `(GC 02-01, revised 2026-09-22 — see `gc-format.md` §8)`
+**1.15 lines**, not single-spaced: Docs API `paragraphStyle.lineSpacing=115` (its own percent-of-
+single scale, where 100=Single/150=1.5/200=Double — 115 is Docs' own "1.15" preset) on `Normal` and
+every heading style. Asserted at the named-style-definition level only (`_gcFormatApplyDocumentStyles`);
+a direct per-paragraph `lineSpacing` override is not reset by the per-element convergence walk.
 
-**8a — Bold lead-in *(house style, not in GC 02-01 — a formatting convention this tool
-preserves/normalizes, not one the standard describes at all)*.** Up to three leading alphabetic
-tokens immediately followed by a colon (colon followed by whitespace or end-of-paragraph) are
-bolded; the rest of the paragraph is not. An optional single leading `*` directly against the
-first token is tolerated and bolded along with the rest (`*Discernment:` → the whole thing bold).
-A single-token match that is a URL scheme (`http`, `https`, `ftp`, `ftps`, `mailto`, `file`,
-`ssh`, `tel`, `data`) is excluded (`https: ...` is not a lead-in). Never applied to a paragraph
-already carrying any Heading style — classification always wins over lead-in when both could
-apply to the same paragraph.
+**8 — Spacing between paragraphs.** `(GC 02-01, revised 2026-09-22 — see `gc-format.md` §8)`
+Interpreted as paragraph spacing (`spaceAbove`/`spaceBelow`) on `Normal` and headings, not literal
+blank paragraphs. **Explicit per-style values**, not the original flat `w:spacing w:after` = 240
+twips (12pt) and not a font-size-derived formula — each level was tuned by eye against a real
+document:
 
-**9 — Footer pagination from page 2.** Where the document already has a first-page/default footer
-split (common in Google Docs exports, present but inactive), this is activated via `w:titlePg` on
-the section properties. Where no such split exists, this tool does **not** fabricate one — flagged
-as a report finding instead ("footer pagination not enforced: ... requires manual setup").
+| Style | spaceAbove | spaceBelow |
+|---|---|---|
+| Normal | 12pt | 7pt |
+| Heading 1 | 20pt | 6pt |
+| Heading 2 | 18pt | 6pt |
+| Heading 3 | 16pt | 4pt |
+| Heading 4 | 14pt | 4pt |
 
-**10 — Bibliography alphabetized.** Report-only, never mutated (reordering source content is
-destructive). Sort key: text before the first comma (last name), or the full entry text when there
-is no comma (no stated author, sorts by title). Scanned only inside the bibliography section — the
-paragraphs between a heading whose text is exactly "Bibliography" (case-insensitive) and the next
-heading — and only in the body (after front matter, see below). A document with no such heading
-yields no rule 10 findings.
+GAS-side implementation: `_GC_FMT_SPACING_PT` / `_gcFmtStyleSpec` (`src/GcFormatRules.js`), single
+source of truth also consumed by rule 8b below (a numbered list's last item reuses `Normal`'s
+`spaceBelow`, 7pt).
 
-**11 — Footnotes not used.** Report-only, never mutated. Counts `w:footnoteReference` occurrences
-in the body (front matter excluded).
+**8a — Bold lead-in.** `(House Style)` Up to three leading alphabetic tokens immediately followed
+by a colon (colon then whitespace or end-of-paragraph) are bolded; the rest of the paragraph is
+not. An optional single leading `*` against the first token is tolerated and bolded with it. A
+single-token match that is a URL scheme (`http`, `https`, `ftp`, `ftps`, `mailto`, `file`, `ssh`,
+`tel`, `data`) is excluded. Never applied to a paragraph already carrying a Heading style.
 
-**11a — Broken internal links *(house style, not in GC 02-01)*.** Report-only. A body hyperlink
-whose `w:anchor` target has no matching `w:bookmarkStart` anywhere in the document is flagged, with
-the hyperlink's own visible text included in the finding (added 2026-09-11 so a flagged link can
-actually be found by searching the document). The TOC field's own cached entries are excluded from
-the *referencing* side of this scan (empirically: Google Docs' TOC caches many more entries than
-have real bookmarks, and none of that is a real dangling cross-reference — see `report.py`'s
-module docstring for the measurement); bookmark *targets* are still collected from the whole
-document, front matter included.
+**8a (definition variant, gts-atpv.52, owner decision 2026-09-22)** `(House Style)` Up to five
+leading alphabetic tokens immediately followed by the literal word `means` (whitespace on both
+sides, or end-of-paragraph after it) are bolded — the bylaws' definitions-section pattern (e.g.
+`Fiscal Year means the twelve-month period from ...`). Unlike the colon case, `means` itself and
+everything after it is NOT bolded — only the label. Same exclusions as the colon variant: never
+applied to a Heading paragraph or a bordered paragraph; same strip carve-out (the label span is
+never re-touched by strip's own bold assertion, avoiding the same two-rule race the colon variant
+already guards against).
 
-## Structural rules (not numbered in GC 02-01, needed to make the above actually work)
+**8b — Numbered-list spacing.** `(House Style)` No space above OR below any item of a numbered
+list (`w:before="0"`, `w:after="0"`), except the last item of a list, which still gets `w:before="0"`
+but standard after-spacing (rule 8 — "a single line of space") instead of zero. Numbered lists only
+(`numFmt` decimal/decimalZero/lowerRoman/upperRoman/lowerLetter/upperLetter/ordinal/ordinalText/
+cardinalText) — bulleted lists untouched. "Same list" = same `w:numId` on adjacent paragraphs. No
+`word/numbering.xml` part, or no numeric levels defined, is a no-op. (`lists.py
+apply_numbered_list_spacing`)
 
-**Front matter exclusion *(house style, discovered necessary 2026-09-11)*.** Everything from the
-start of the document through the paragraph containing the table-of-contents field's closing
-`fldChar` (`fldCharType="end"`) is excluded from classification, the bold lead-in, the
-direct-formatting strip, blank-paragraph cleanup, and the rule 10/11/11a scans. A document with no
-TOC field has no front matter to exclude. Margins (rule 2) and footer pagination (rule 9) are
-section-level, not paragraph-level, and are NOT subject to this exclusion — they apply
-whole-document regardless of front matter. (`frontmatter.py front_matter_end`)
+**9 — Footer pagination from page 2.** `(GC 02-01)` Where the document already has a first-page/
+default footer split, activated via `w:titlePg` on the section properties. Where no split exists,
+not fabricated — reported as a finding instead.
 
-**Direct-formatting strip scope.** Removes exactly: run-level `w:rFonts`/`w:sz`/`w:szCs`/`w:b`/
-`w:bCs`/`w:color`, and paragraph-level `w:jc`/`w:spacing` — nothing else. Explicitly preserved:
-italic (`w:i`/`w:iCs`), super/subscript (`w:vertAlign`), and anything inside a `<w:hyperlink>`
-(Google Docs represents hyperlink appearance as direct formatting nested inside the hyperlink
-element, not a dedicated character style, so stripping there would erase the link's visible
-styling). Runs inside a tracked-change insertion (`<w:ins>`) ARE strip-governed like direct runs;
-runs inside a tracked-change deletion (`<w:del>`) are never touched (their content is leaving the
-document). Applies to Heading 1–4 paragraphs the same as any other paragraph (no longer excluded,
-as of the 2026-09-11 Heading 1/2 reversal).
+**10 — Bibliography alphabetized.** `(GC 02-01)` Report-only, never mutated. Sort key: text before
+the first comma (last name), or full entry text when there is no comma. Scanned only inside the
+section between a heading whose text is exactly "Bibliography" (case-insensitive) and the next
+heading, body only (front matter excluded). No such heading → no findings.
+
+**11 — Footnotes not used.** `(GC 02-01)` Report-only, never mutated. Counts `w:footnoteReference`
+occurrences in the body (front matter excluded).
+
+**11a — Broken internal links.** `(House Style)` Report-only. A body hyperlink whose `w:anchor`
+target has no matching `w:bookmarkStart` anywhere in the document is flagged, with the hyperlink's
+visible text included in the finding. The TOC field's own cached entries are excluded from the
+*referencing* side of the scan; bookmark *targets* are collected from the whole document,
+including front matter.
+
+## Structural rules
+
+**Tables.** `(House Style)` Tables are allowed in the source document. Text inside a table cell is
+out of scope for every rule above — never classified, never strip-governed, never counted toward
+any report finding (rule 10/11/11a included) — regardless of which operation is run. Both
+implementations exclude table content by construction, not by an explicit check: the Python side's
+`doc.paragraphs` (python-docx) never yields table-cell paragraphs at all; the GAS side's
+`_gcFormatPickElements` only descends into a table's cells when explicitly asked to
+(`options.descendTables`, default `false` — no rule currently passes `true`). A table is otherwise
+seen only as its opaque top-level container element and is skipped. Surfaced, not just silently
+skipped: the Doc Format Status tab lists every table encountered (§Doc Format Status tab below,
+`gts-atpv.51`) so its exclusion can be verified rather than mistaken for an oversight.
+
+**Bordered paragraphs.** `(House Style, gts-atpv.50, 2026-09-22)` A paragraph carrying a border on
+any side (top/bottom/left/right) — independent of shading — gets **no GC Format rule applied to it
+at all**: not classification (rule 6/6b), not the bold lead-in (8a), not the direct-formatting strip,
+not numbered-list spacing (8b), not blank-paragraph cleanup. A border is treated the same as a table
+— an explicit, structural signal that the author is exerting formatting control this tool must not
+correct. The single exception is the Policy Statement label paragraph (a paragraph that is both
+shaded AND bordered — the box signature below — with trimmed text reading exactly "Policy
+Statement"): its own dedicated rule still applies to it; every other rule treats it like any other
+bordered paragraph and skips it. Superset of, and supersedes, the older shading+border "boxed
+paragraph" carve-out that previously exempted only the label paragraph's alignment/bold from strip
+(gts-atpv.25) — a bordered paragraph without shading had no carve-out anywhere before this rule.
+Surfaced, not just silently skipped: the Doc Format Status tab lists every contiguous run of
+bordered paragraphs encountered (§Doc Format Status tab below, `gts-atpv.51`).
+
+**Divergence, stated per this document's own policy (§ intro):** GAS-only as of `gts-atpv.50` —
+`gcformat_spec/strip.py`/`cleanup.py` (the Python oracle) has no equivalent border check yet. Not
+yet ported; track before treating the two implementations as in sync again.
+
+**Policy Statement box.** `(House Style, gts-atpv.25)` A paragraph carrying both background shading
+and a border on at least one side is the "boxed" structural signature. Within a box, only the single
+paragraph whose trimmed text reads exactly "Policy Statement" gets dedicated treatment
+(`namedStyleType=NORMAL_TEXT`, bold, centered) — every other paragraph in the same box is an
+ordinary bordered paragraph and falls under the Bordered-paragraphs rule above (fully excluded, not
+partially).
+
+**Front matter exclusion.** `(House Style)` Everything from the start of the document through the
+paragraph containing the TOC field's closing `fldChar` (`fldCharType="end"`) is excluded from
+classification, the bold lead-in, the direct-formatting strip, blank-paragraph cleanup, and the
+rule 10/11/11a scans. No TOC field → no front matter to exclude. Margins (rule 2) and footer
+pagination (rule 9) are section-level and NOT subject to this exclusion.
+
+**Direct-formatting strip.** Removes exactly: run-level `w:rFonts`/`w:sz`/`w:szCs`/`w:b`/`w:bCs`,
+and paragraph-level `w:jc`/`w:spacing`. Explicitly preserved: italic (`w:i`/`w:iCs`),
+super/subscript (`w:vertAlign`), manually-applied color (`w:color` / Docs API `foregroundColor` —
+see below), and anything inside a `<w:hyperlink>` (hyperlink appearance is direct formatting nested
+inside the hyperlink element, not a dedicated character style). Runs inside a tracked-change
+insertion (`<w:ins>`) are strip-governed like direct runs; runs inside a tracked-change deletion
+(`<w:del>`) are never touched. Applies to Headings 1–4 the same as any other paragraph.
+
+**Manually-applied color.** `(House Style, gts-atpv.49, 2026-09-21)` Direct/run-level color is
+never stripped or normalized by the `format`/strip pass, in either implementation — Python
+(`gcformat_spec/strip.py` `RUN_PROPS_STYLE_OWNED`) and GAS (`_gcFormatApplyStrip`,
+`src/GcFormatRules.js`) agree on this. Distinct from rule 4a, which only forces the heading
+**style definition's** color, not direct color on any run. See §Rationale for why.
 
 **Blank-paragraph cleanup.** A paragraph is removable only if it has no visible text AND carries
-none of: a comment range marker, a bookmark, a drawing/picture/object, a `w:sectPr`, or a
-field-code marker (`w:fldChar`/`w:instrText`) — and is not the body's final paragraph. The
-field-code guard was added 2026-09-11 after an owner-reported bug: a complex field's
-begin/instrText/separate/end sequence is not required to stay inside one paragraph (Google Docs'
-export was observed splitting a self-referencing heading's link field across three separate
-paragraphs), and deleting a "blank-looking" paragraph that actually held a field's `begin`/`end`
-markers orphaned the field, causing its raw source code to render as visible text. (`cleanup.py`)
+none of: a comment range marker, a bookmark, a drawing/picture/object, a `w:sectPr`, a border on any
+side (`gts-atpv.50` — see "Bordered paragraphs" above), or a field-code marker
+(`w:fldChar`/`w:instrText`) — and is not the body's final paragraph. (`cleanup.py`)
 
 **Idempotency.** Running the whole transform twice produces byte-identical `document.xml`/
-`styles.xml` on the second run (the bold lead-in is re-stripped and re-derived identically each
-pass, which is why the change-log's `leadins_applied`/`stripped_bold_runs` fields do NOT go empty
-on a second run the way `reclassified_headings`/`paragraphs_removed` do).
+`styles.xml` on the second run.
+
+---
+
+## Tab scope (GAS-only, owner decision 2026-09-22)
+
+Every rule above — `document_styles`/`page_setup` (whole-document) and `structure`/`format`
+(range, or whole body when no range is given) — applies **only to the document's first/default
+tab, the tab where the document's primary content lives.** None of it ever reaches any other tab
+of the document, including the Doc Format Status tab itself or any other appendix/supplementary
+tab a document may carry.
+
+This falls out of how the GAS side already fetches and writes, not a scope check bolted on top:
+`_gcFormatExecute` fetches the working document via `Docs.Documents.get(docId)` **without**
+`includeTabsContent` — the Docs API's documented backward-compatibility behavior for that call
+populates the top-level `body`/`namedStyles`/`documentStyle` fields from the first tab only,
+whether the document has one tab or several — and none of the five rule groups' batchUpdate
+requests ever set a `tabId` on a `Range`/`Location`. The Doc Format Status tab's own writer is the
+one place in this codebase that DOES set an explicit `tabId` (`_gcFormatBuildDocStatusReport`,
+targeting the status tab it just looked up by title) — precisely because it is the one path meant
+to reach a tab other than the first.
+
+---
+
+## Doc Format Status tab (GAS-only, `gts-atpv.49`/`.51`)
+
+**Not a GC Format rule.** Everything in this section — the comment block's line format, the
+Colored Text finding's hex suffix, local-time timestamps, keep-together-across-pages — governs how
+this tab presents ITSELF as a report. None of it is a rule in the sense of §Rules/§Structural rules
+above, and none of it is ever applied to the source document's own content.
+
+Not part of either oracle's mutation pipeline and not mirrored in the Python implementation — a
+governance-index report written to a separate, pre-existing Google Docs **tab** named exactly
+`"Doc Format Status"` (renamed from `"Doc Status"`, 2026-09-21 — the operator's tab must be
+manually renamed to match; `addDocumentTab` is Developer-Preview-only, so this tab is never created
+programmatically). Auto-triggered whenever the `format` operation runs (`options.docStatus` is
+implicit, not a user-facing checkbox). Fully overwrites the tab's content each run — never appends.
+
+Scans every OTHER tab of the document, split into one section per heading paragraph (any level);
+each section gets, at one indent level under its heading:
+
+- **Ratified:/Approved:/Renewed:/Status:** — first literal value found per label, verbatim.
+- **Strikethrough / Colored Text** — word-count totals meeting a threshold (strikethrough ≥5,
+  colored ≥50 words), with a short excerpt. "Colored" (`gts-atpv.52`, owner decision 2026-09-22,
+  supersedes the earlier blue/green-only detection) is ANY foreground color where at least one
+  RGB channel exceeds 0.1 — i.e. not effectively black — covering red/orange/purple/gray as well
+  as blue/green. The excerpt's quoted text is written back into the report tab in the source run's
+  actual color, AND the finding line names the color's `#RRGGBB` hex form (`gts-atpv.57`,
+  2026-09-22) — e.g. `Colored Text: 62 word(s) — "excerpt" (#CC4125)`.
+- **Comments** — ≥3 distinct unresolved comment threads uniquely anchored in the section: a summary
+  line (`Comments: N thread(s)`) followed by one multi-line block per matched comment (`gts-atpv.56`/
+  `.57`, 2026-09-22, same block format the Unattributed Comments entry below uses — see there for
+  the field-by-field description). A blank line separates consecutive comment blocks.
+- **Broken link** — one line per internal hyperlink whose bookmark/heading target doesn't exist.
+- **Bordered Paragraph** — one line per contiguous run of bordered paragraphs in the section
+  (§Structural rules, "Bordered paragraphs"), reading `Bordered Paragraph: "<excerpt of the run's
+  first non-blank paragraph>"`. `gts-atpv.51`.
+- **Table** — one line per table structural element in the section, reading `Table: "<first row's
+  cell text, joined by ' | '>"`. `gts-atpv.51`.
+
+The last two exist specifically so a border/table exclusion (above) is something a reviewer can spot
+and confirm in seconds, not a silent gap they have to notice is missing.
+
+**Unattributed Comments (`gts-atpv.53` follow-up, owner decision 2026-09-22).** A trailing entry at
+the end of the report, one level deep (same indent as a real Heading 1, but not linked to any
+heading since it isn't one), listing every unresolved comment that could not be matched to a
+section — confirmed live: most real comments on a document carry no `quotedFileContent` from Drive
+at all (12 of 14 unresolved comments on the bylaws doc), so the per-section uniqueness match above
+never even sees them; a handful more may carry a quote that matches zero or 2+ sections
+(ambiguous). Previously these were silently dropped with no trace anywhere in the report — this
+section exists so nothing is invisible, only unattributed. Present only when at least one comment
+is unattributed.
+
+**Comment block format (`gts-atpv.57`/`.58`, 2026-09-22).** Each comment — inline or unattributed —
+is one multi-line block:
+
+```
+Comment: <local date/time> <author>
+- Assigned: <assignee email>
+- Comment: <comment text>
+- Anchor Text: <quoted excerpt>
+- Edited: <local date/time>
+- Replies: <count>
+- Status: Unresolved
+```
+
+The header line merges date/time and author into one line (`gts-atpv.58`, owner format) — there is
+no separate `When:` bullet. `Comment`/`Status` are always present (`Status` is always `Unresolved` —
+both report surfaces only ever see comments already filtered to unresolved). `Assigned` (only when
+Drive returns `assigneeEmailAddress`), `Anchor Text` (only when a quote exists — always present for
+an inline match, since matching requires one; sometimes absent for an unattributed comment),
+`Edited` (only when Drive's `modifiedTime` differs from `createdTime`), and `Replies` (only when the
+thread has replies) are each omitted outright, not printed empty, when Drive has nothing to put
+there. Every line is trimmed to exactly its content — no leading or trailing whitespace on any line.
+All timestamps are **local time** (`_gcFmtLocalDateTime`, defaults to Pacific — same zone as the
+front matter's `Generated:` line above), not Drive's raw UTC.
+
+**Kept together across pages (`gts-atpv.58`).** Every line of a comment block carries Docs'
+`keepLinesTogether` paragraph style, and every line but the block's last also carries
+`keepWithNext` — so a page break can never fall inside a comment block. The block's last line does
+NOT carry `keepWithNext`, so it isn't force-glued to whatever unrelated content follows (the next
+comment's blank-line spacer, or an entirely different finding).
+
+**Assignee field (`gts-atpv.57`, corrects `gts-atpv.56`).** `gts-atpv.56` found no assignee field on
+Drive API v3's `Comment` resource; that was accurate against this codebase's knowledge at the time
+but stale — the live REST reference
+(`developers.google.com/workspace/drive/api/reference/rest/v3/comments`) documents
+`assigneeEmailAddress` (output-only, unset when unassigned), which `getDriveComments_`
+(`src/Procedure-Exporter.js`) now requests and maps as `assignee`.
+
+---
+
+## Rationale
+
+Recorded only where a rule above is not self-explanatory from its statement. Decision history with
+dates lives in `knowledge-base/staging/gc-formatting.md`; this section states the standing reason,
+not the timeline.
+
+**Why GC 02-01 needed house-style resolutions at all.** The source standard is eleven sentences
+describing a visual result. It does not say: how "double-spaced between paragraphs" is achieved;
+what happens to Heading 1/Heading 2 (styles Word defines that GC 02-01 doesn't mention); what color
+headings should be; whether headings are centered; how to handle front matter versus body; or what
+"titles" (rule 6) means structurally versus a heading level. Every `(House Style)`-tagged rule above
+is this tool's resolution of one of those gaps.
+
+**Why manually-applied color is preserved, not stripped or normalized to the style spec.** Colored
+text is an editorial-review convention at this organization: a reviewer marks a proposed change in
+color, and it may or may not be adopted. If the strip pass forced color to the style spec (or
+removed it outright), a proposed-but-unadopted change would become visually indistinguishable from
+adopted body text before anyone could act on it. Converting colored text to black is meant to be an
+intentional, human decision — made by resolving the suggestion, not a side effect of running the
+formatter. The Doc Format Status tab (`gts-atpv.49`, "DOC STATUS TAB" block in
+`src/GcFormatRules.js`) exists specifically to surface this markup as findings so it gets reviewed
+rather than silently normalized away.
+
+**Why 4a is style-level only.** Forcing the Heading 1–4 *style definition's* color to black fixes
+the common case (a document whose headings inherit an un-styled theme accent color) without
+touching any run that has been given color deliberately, direct-formatted, on top of its heading
+style — that run's direct color always wins over the style default it sits on, so the two rules
+don't conflict.
+
+**Rule 6's "titles."** GC 02-01 never defines "titles" structurally. This tool's reading treats it
+as one level below Heading 1/Heading 2: pattern outranks size because a mis-sized but
+correctly-patterned line (e.g. a Policy line typed at the wrong point size) should still classify
+correctly.
+
+**Rule 8's paragraph-vs-blank-line interpretation.** Rule 8's own wording, "between... sections with
+headings," implies paragraph spacing rather than literal blank paragraphs — a blank paragraph can't
+sit *between* a heading and the text after it in the way that phrase describes.
+
+**Field-code guard on blank-paragraph cleanup.** A complex field's begin/instrText/separate/end
+sequence is not required to stay inside one paragraph (Google Docs' export has been observed
+splitting a self-referencing heading's link field across three separate paragraphs); deleting a
+blank-looking paragraph that actually held a field's begin/end markers orphans the field, causing
+its raw source code to render as visible text.
 
 ---
 
