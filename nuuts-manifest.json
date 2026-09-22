@@ -1,0 +1,82 @@
+{
+  "$comment": [
+    "PROJECT TRUTH — committed on purpose, sibling to gas-project.json (GAS-Core adr/0004 pattern).",
+    "This is the declarative per-feature file-set manifest referenced by",
+    "knowledge-base/staging/nuuts-refactoring-plan.md §8 and §2's compose step. There is no",
+    "composer yet (Phase 1 hasn't landed) — this file defines the format the composer will read",
+    "once it exists, so there is one definition of a feature's extent rather than two. Today it is",
+    "read only by scripts/port-forward-drift.js.",
+    "",
+    "Each feature's `paths` array is a list of git pathspecs: a literal file, a literal directory",
+    "(diffed recursively), or a glob containing `*` (matched via git's `:(glob)` pathspec magic).",
+    "This mirrors §8's example diff command exactly — the list is the same one a human would type",
+    "after `git diff --name-status <baseTag>..HEAD --`.",
+    "",
+    "Each feature also carries an optional `baseTag`: the annotated git tag",
+    "`nuuts-migrate/<feature>` created at the moment NUUTS-Shell migrated that feature out of this",
+    "tree (superseding the old single whole-system `nuuts-baseline` model — a feature's",
+    "port-forward window now opens at ITS OWN migration tag, not a shared one). `null` means the",
+    "feature has not been migrated yet and no tag exists — that is a normal, expected state, not an",
+    "error. `shell` was migrated at Phase S, so its `baseTag` is `nuuts-baseline` (the tag created",
+    "then, still in place — not renamed, since renaming an existing annotated tag is unnecessary",
+    "churn). Every feature migrated from this point on gets `nuuts-migrate/<feature>` instead.",
+    "",
+    "`shell`'s set is §3's Shell row, current as of Phase S: WebApp.js ports WHOLE per the owner's",
+    "2026-09-20 decision (do not split it — 37 of its 91 definitions are Action-Item business logic,",
+    "see knowledge-base/staging/nuuts-phase2-measurement.md; splitting it is Phase 6's job, not",
+    "Phase S's). `action`'s set is intentionally empty/open — §3's correction (gts-lrss,",
+    "2026-09-21) found the Action Item/shell line is not yet decided (five files — TeamListing.js,",
+    "TeamSync.js, TeamActionWrite.js, DocView.js, Admin.js — are unresolved, and WebApp.js itself",
+    "must eventually be split). Populate `action.paths` when Phase 6 decides; until then a drift",
+    "check against `action` intentionally reports nothing rather than guessing."
+  ],
+
+  "features": {
+    "shell": {
+      "baseTag": "nuuts-baseline",
+      "paths": [
+        "src/WebApp.js",
+        "src/GasLogger.js",
+        "src/Version.js",
+        "src/Util.js",
+        "src/Constants.js",
+        "src/GlobalId.js",
+        "src/AccessControl.js",
+        "src/appsscript.json",
+        "manage-deployments.js",
+        "scripts/deploy-hooks.js",
+        "scripts/static-pages.js",
+        "gas-project.json",
+        "nuuts-manifest.json",
+        "package.json"
+      ]
+    },
+    "format": {
+      "baseTag": null,
+      "paths": [
+        "src/GcFormat.js",
+        "src/GcFormatRules.js",
+        "src/GcFormatDialog.html",
+        "static-portal/src/gcformat.html",
+        "gcformat_spec/",
+        "tests/test_gc_*.py"
+      ]
+    },
+    "export": {
+      "baseTag": null,
+      "paths": [
+        "src/Procedure-Exporter.js",
+        "src/ExportFolderMap.js",
+        "src/ExportProgressDialog.html",
+        "document_export/",
+        "nuuts_docx/",
+        "tests/doc_export_wip/"
+      ]
+    },
+    "action": {
+      "baseTag": null,
+      "paths": [],
+      "note": "Undetermined — see $comment. Do not populate before Phase 6 decides the WebApp.js split and the five unresolved files (TeamListing.js, TeamSync.js, TeamActionWrite.js, DocView.js, Admin.js)."
+    }
+  }
+}
