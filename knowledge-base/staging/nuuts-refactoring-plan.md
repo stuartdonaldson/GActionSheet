@@ -73,8 +73,9 @@ the `gts-unhl` → `nuuts-no8` precedent, rather than executed from this tracker
 | `gts-ouak` / `gts-sha5` | `nuuts-1zj` / `nuuts-1tb` | **P1** — retire anonymous `cmd=register`. The route *and* its elevation-of-privilege note were already carried into `NUUTS-Shell/src/WebApp.js` by the whole-file port, so the finding was live in the shell with nothing in that tracker holding it |
 | `gts-9omu` / `gts-hcic` | `nuuts-6f5` / `nuuts-zzk` | `EXP_` rename — both now blocked on `nuuts-ig9` (migrate the export set at `nuuts-migrate/export`), because the rename runs over migrated, tagged source instead of over unported source here |
 
-Four Phase 5 beads (`gts-6zed`, `gts-lxfg`, `gts-8xef`, `gts-tygg`) stay in this tracker for now and
-were labelled `repo:nuuts-shell` on 2026-09-22: they are program-level, and each moves when claimed.
+Four Phase 5 beads were labelled `repo:nuuts-shell` on 2026-09-22; `gts-8xef` and `gts-tygg` were
+then closed as stale the same day. The two that remain — `gts-6zed`, `gts-lxfg` — stay in this
+tracker for now because they are program-level, and each moves when it is claimed.
 
 What remains in this tree is **not** migration work: ordinary `GActionSheet` product development,
 which continues (§8.0 rule 2), with changes to an already-migrated feature's paths kept minimal and
@@ -489,7 +490,7 @@ Beads marked *(exists)* are `suite-composition.md`'s, re-used and generalized ra
 | **2** | **Action Item / shell measurement** (§3). **Done** — `gts-lrss`, `nuuts-phase2-measurement.md`. | — | 1 |
 | **3** | **Provenance + per-feature DEV targets** (§4, D1). Sub-app SHA in the ledger and `?cmd=version`; `devTargets` in `local.settings.json`; composer learns a feature subset. Deliverable: two features deployable to two DEV targets at once. | 1× `[IMP]`, 1× `[TST]` | 1 |
 | **4** | **Feature #1 — Format** (D6). **First step: cut the `nuuts-migrate/format` tag here over a clean working tree for Format's paths (§8.1) — `NUUTS-Shell` migrates from the tag, not from `HEAD`.** Then register Format as a sub-app, stand up its DEV target, and move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
-| **5** | **Feature #2 — Export.** **First step: cut the `nuuts-migrate/export` tag here and migrate the export file set — `nuuts-ig9` (§8.1).** Register as a sub-app *(gts-6zed, gts-lxfg)*, sub-app test surface *(gts-8xef, gts-tygg)*, then move to its own repo. The four `gts-` beads are program-level and still in this tracker, labelled `repo:nuuts-shell`; each moves to the `nuuts-` tracker when it is claimed. The `EXP_` namespace rename runs in `NUUTS-Shell` against the tagged source, after the migration, not before it. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
+| **5** | **Feature #2 — Export.** **First step: cut the `nuuts-migrate/export` tag here and migrate the export file set — `nuuts-ig9` (§8.1).** Register as a sub-app *(gts-6zed, gts-lxfg — open)*; the sub-app test surface pair *(gts-8xef, gts-tygg)* was **closed as stale 2026-09-22**. Then move to its own repo. The two remaining `gts-` beads are program-level and still in this tracker, labelled `repo:nuuts-shell`; each moves to the `nuuts-` tracker when it is claimed. The `EXP_` namespace rename runs in `NUUTS-Shell` against the tagged source, after the migration, not before it. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
 | **6** | **Feature #3 — Action Item.** **First step: cut the `nuuts-migrate/action` tag here (§8.1), and populate `action.paths` in `nuuts-manifest.json` — it is deliberately empty until this phase decides.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
 | **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. **Gate: the drift list is empty or every entry is explicitly dispositioned.** | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
 
@@ -859,13 +860,14 @@ under a different cwd) — their evidence is code-artifact only.
 
 - `knowledge-base/staging/suite-composition.md` is a **child** of this plan: it needs a banner
   pointing here, and its stage-8 `module-decision` bead (`gts-ddhb`) should be amended to record D1
-  rather than left open re-asking the question. **Banner done; the bead is deliberately still
-  open.** `gts-ddhb` is fully amended and its description ends "Closing.", but it has now been
-  force-closed twice over its open dependency `gts-tygg` (2026-09-21, and again 2026-09-22 during
-  this pass) and **reopened both times** — the 2026-09-21 reversal states plainly that the override
-  was not authorized. D1 is the substantive answer and the bead records it in full; the bead stays
-  open until `gts-tygg` resolves or the owner deliberately drops the dependency. **Do not close it
-  again without that decision** — this housekeeping line is not authority to override a dependency.
+  rather than left open re-asking the question. **Done, and the bead is closed** (owner,
+  2026-09-22): `gts-ddhb` and its blocker `gts-tygg` were both judged stale and closed together.
+  *History worth keeping, because it was repeated:* `gts-ddhb` was twice force-closed by an agent
+  over `gts-tygg` while that dependency was still open (2026-09-21, and again 2026-09-22), and
+  reopened both times — the first reversal states the override was not authorized. The bead is
+  closed now because the **owner** retired the dependency, not because the override was right.
+  A resolved decision recorded in a description is still not grounds for an agent to close over an
+  open dependency.
 - `docs/suite-composition-deployment.md` is a DRAFT with drift checkpoints wired as bead AC lines.
   Its Part B (three module models) is *history* now that D1 is recorded — keep the section, mark the
   choice.
