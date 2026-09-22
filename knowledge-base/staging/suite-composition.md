@@ -1,5 +1,20 @@
 # Staged plan — suite composition
 
+**PARENT PLAN (2026-09-17):** this plan is now a child of
+`knowledge-base/staging/nuuts-refactoring-plan.md`, which generalizes it from one sub-app (the
+document exporter) to the whole suite — Action Item, Format, Export — and adds the three things it
+does not cover: the core/Action-Item cut, per-feature DEV deploy targets, and the per-feature test
+suites. Stages 1–5 below are re-used as that plan's Phase 1, with their beads amended from
+exporter-specific to feature-generic wording. **Stage 8 `module-decision` (`gts-ddhb`) is answered**
+— the owner picked model ③ (split repo, composed at deploy) with sub-app revision provenance added;
+see the parent plan §6 D1. Do not re-ask it here.
+
+**ON HOLD (2026-09-10, owner decision):** `gts-68vz` and `gts-8v8w` (stage 4 `route-registry`)
+and `gts-wxz1` (stage `doc-truth`) have been re-homed to `knowledge-base/staging/review-260910.md`
+(stages `auth-gate-close`/`route-table`). This plan's stage 4 and `doc-truth` stage are blocked on
+that plan instead until it clears those beads. Do not re-claim or re-label them here without
+another owner decision.
+
 **Pattern:** `$DEVSTANDARD/doc-framework/planning-guide.md` §"Pattern D: Staged Execution".
 Rules are cited, not restated. Beads own all state.
 **Alignment artifact:** `docs/suite-composition-deployment.md` (DRAFT) — the target deployment
@@ -60,7 +75,7 @@ its drift checkpoints are AC lines on the beads, not notes in a document.
 | 2 | `deploy-compose` | `gts-qeis` | ○ | [INF] build/ source composer as a gas-deploy prePush hook |
 | 2 | `deploy-compose` | `gts-unhl` | ○ | [TST] Composition assertions: collisions, contributions, and all four name-binding kinds |
 | 3 | `gdx-namespace` | `gts-9omu` | ○ | [TST] Name-binding resolution coverage for all four binding kinds |
-| 3 | `gdx-namespace` | `gts-hcic` | ○ | [IMP] GDX_ namespace over the document exporter |
+| 3 | `gdx-namespace` | `gts-hcic` | ○ | [IMP] EXP_ namespace over the document exporter |
 | 4 | `route-registry` | `gts-68vz` | ○ | [TST] Auth-gate class rejection coverage |
 | 4 | `route-registry` | `gts-8v8w` | ○ | [IMP] WebApp route table with declared auth gates |
 | 5 | `menu-registry` | `gts-oddb` | ○ | [IMP] Extensions menu and universalActions built from the registry |

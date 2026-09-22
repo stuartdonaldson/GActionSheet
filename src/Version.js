@@ -1,6 +1,6 @@
 var BUILD_INFO = {
-  "version": "0.2.5.13",
-  "buildDate": "2026-09-06T16:46:58.773Z",
+  "version": "0.2.5.116",
+  "buildDate": "2026-09-22T14:22:18.336Z",
   "target": "TEST",
   "webappUrl": "https://script.google.com/macros/s/AKfycbzVloY3corgO5F9AV7XvAbkL1oaTaehcE1kXwmFdJsXZPBBCm3xJ4ONJsZADHH9Hm4/exec",
   "env": "test"

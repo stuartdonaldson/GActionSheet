@@ -191,9 +191,10 @@ function _quickMatchActionDoc(fileId) {
     var text = DocumentApp.openById(fileId).getBody().getText();
     return _ACTION_TOKEN_SCAN_REGEX.test(text);
   } catch (e) {
-    // Never log e.message/String(e) here -- an exception on a doc-content
-    // read can embed that content (confirmed live, see comment above).
-    GasLogger.log('admin.scanTeamDocs.exportError', { fileId: fileId });
+    // gts-ywbm: logError() makes e.message/String(e) structurally unavailable
+    // in the logged payload, instead of relying on this comment (the interim
+    // mitigation put here after the exportError incident -- see module note).
+    GasLogger.logError('admin.scanTeamDocs.exportError', e, { fileId: fileId });
     return false;
   }
 }

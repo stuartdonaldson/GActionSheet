@@ -511,7 +511,7 @@ function syncAll() {
     var ss           = SpreadsheetApp.getActiveSpreadsheet();
     var actionsSheet = ss.getSheetByName('Actions');
     if (!actionsSheet) {
-      GasLogger.log('sync.all.error', { msg: 'Actions sheet not found', eu: _syncEu, au: _syncAu });
+      GasLogger.log('sync.all.error', { msg: 'Actions sheet not found', eu: _syncId.eu, au: _syncId.au });
       return;
     }
 

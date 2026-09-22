@@ -21,8 +21,8 @@ re-read is a document that will quietly disagree with the code.
 
 | When | What to re-check |
 |---|---|
-| Close of `plugin-contract` (1) | Registry shape, manifest-fragment schema and the namespace rule below match the contract as authored |
-| Close of `deploy-compose` (2) | The deploy sequence below matches what `manage-deployments.js` actually runs |
+| Close of `plugin-contract` (1) | **Discharged 2026-09-21 (`gts-an8x`).** The contract is `NUUTS-Shell/docs/interfaces/plugin-contract.md` and is **authoritative** for the registry record shape, the manifest-fragment schema and the namespace rule. Where this document and the contract disagree, the contract wins; the corrections that pass made are marked below |
+| Close of `deploy-compose` (2) | **Composer discharged 2026-09-21 (`gts-qeis`)** — `rootDir` is `'build'`, the composer is `NUUTS-Shell/scripts/compose-build.js` wired as the first `prePush` hook, and the sequence below is corrected to match. **The assert half (step 5) is NOT built** — that is `gts-unhl`, still open; this checkpoint is only half discharged |
 | Close of `gdx-namespace` (3) | §A.6's name-binding inventory matches the prefix actually applied |
 | Close of `route-registry` (4) | The dispatch model below matches `WebApp.js` |
 | Open of `module-decision` (8) | Part B is still an accurate statement of the three options |
@@ -68,7 +68,8 @@ deployment machinery.
 | 2 | Resolve the `TEST-WEB-APP` deployment id | gas-deploy |
 | 3 | Bump `build`, stamp `src/Version.js` (version · `/exec` URL · env) | GActionSheet stamper |
 | **4** | **prePush — compose `build/`** | **GActionSheet** |
-| **5** | **prePush — assert the composition** | **GActionSheet** |
+| **5** | **prePush — assert the composition** — *not built yet; `gts-unhl`* | **shell** |
+| **5b** | prePush — sync `.claspignore` for the target *(pre-existing hook, omitted from the original draft; it runs **after** compose because compose wipes `build/`)* | shell |
 | 6 | `clasp push -f` — pushes `build/` | gas-deploy |
 | 7 | `clasp deploy --deploymentId … --description "TEST-WEB-APP v…"` | gas-deploy |
 | 8 | postDeploy — register `WEBAPP_URL` | deploy-hooks.js |
@@ -84,12 +85,20 @@ deployment machinery.
 2. **Copy core** `src/*` → `build/`, including the `Version.js` just stamped
    (prePush runs after the stamp, which is why this works).
 3. **Copy each sub-app's GAS source** → `build/`, flat. GAS has one global
-   namespace and no subdirectories, which is what makes the `GDX_`-style prefix
+   namespace and no subdirectories, which is what makes the `EXP_`-style prefix
    a correctness requirement rather than a style preference.
 4. **Merge `appsscript.json`**: core manifest + each sub-app's
    `manifest.fragment.json`. Union-and-dedup on `oauthScopes`,
-   `urlFetchWhitelist`, `enabledAdvancedServices`; append to
-   `addOns.common.universalActions`.
+   `urlFetchWhitelist`, `enabledAdvancedServices` (dedup keyed on
+   `userSymbol`); append to `addOns.common.universalActions`, in
+   `SUITE_PREFIXES` order.
+   **Those four keys are the whole permitted fragment surface** — a
+   whitelist, not a blacklist, so a key nobody has considered yet fails
+   the merge closed rather than silently overwriting a shell-owned,
+   single-valued manifest field (`timeZone`, `webapp.access`,
+   `addOns.docs`, …). Schema: plugin-contract.md §9.1. *(Constraint
+   recorded 2026-09-21, `gts-an8x`; the draft said what merges, not what
+   is allowed to appear.)*
 
 **Step 5 — assert.** Composition fails silently and lands half a sub-app on real
 users, so the deploy fails here instead:
@@ -99,6 +108,36 @@ users, so the deploy fails here instead:
 - every `runFunction` in the merged manifest resolves to a `function <name>` in
   some `build/*.js`
 - every sub-app declared in `package.json` actually contributed files
+- **(added 2026-09-21, `gts-an8x`)** no duplicate route `action` across owners; no manifest-fragment key outside the whitelist and no conflicting `enabledAdvancedServices` entry; no non-conformant `handler`. The full list of seven is plugin-contract.md §10 — that section is authoritative, this one is the summary
+
+### A.3a What the composer actually does — as built (`gts-qeis`, 2026-09-21)
+
+`NUUTS-Shell/scripts/compose-build.js`. Four operations exactly as step 4 above specifies. Four
+things the original draft did not say, each found while building it:
+
+1. **The trace map lives at the repo root, not in `build/`.** `manage-deployments.js`'s
+   `claspFields` declares `jsonExtensions: ['.json']`, so *any* `.json` left in `build/` is pushed
+   to the script project. `.compose-manifest.json` — the file → source map the assertions read — is
+   written to the repo root and gitignored. A build-metadata file inside `build/` would have shipped
+   to Google.
+2. **The composer records conflicts; it does not resolve them.** Filename collisions, a sub-app that
+   contributed nothing, a fragment key outside the whitelist, an `enabledAdvancedServices` conflict
+   and a duplicate `runFunction` are all collected into the returned trace map. **Failing the deploy
+   on them is `gts-unhl`'s job**, kept separate under the twin-ticket / no-shared-context rule. The
+   composer's contribution is producing the evidence.
+3. **`--deploy-dev` bypasses `deploy()` and therefore the whole `prePush` chain.** It now calls the
+   composer directly, for the same reason it already called `syncClaspIgnore` directly: without it a
+   DEV push sends whatever `build/` the last `deploy:test` left on disk.
+4. **Provenance is not here.** D1's per-sub-app git SHA + dirty flag is Phase 3 (§7 row 3), and
+   `gts-qeis`'s AC lists four compose operations, not five. `subApps[].provenance` in the trace map
+   is the named seam, stubbed, so the field exists before anything depends on its shape.
+
+**Acceptance, verified 2026-09-21 without deploying:** with zero sub-apps registered, `build/`'s
+pushable file list is identical to `src/`'s, every `.js`/`.html` is byte-identical, and the merged
+`appsscript.json` is deep-equal to the source manifest. The only extra file is a `.md` generated-file
+banner, which clasp does not push (not in the declared extension lists). Merge rules, collision
+recording, empty-contribution detection and the never-incremental wipe were each exercised against a
+synthetic sub-app.
 
 ## A.4 Diagram — the deploy and dispatch path
 
@@ -109,7 +148,7 @@ users, so the deploy fails here instead:
 graph TB
     subgraph authoring["Authoring — one repo or several (Part B decides)"]
         CORE["Core source<br/>src/*.js · src/*.html · src/appsscript.json"]
-        SUB["Sub-app source<br/>GDX_*.js · manifest.fragment.json<br/>plugin.js — routes · menu · hooks"]
+        SUB["Sub-app source<br/>EXP_*.js · manifest.fragment.json<br/>plugin.js — routes · menu · hooks"]
     end
 
     subgraph pipeline["Deploy pipeline — manage-deployments.js over gas-deploy"]
@@ -126,7 +165,7 @@ graph TB
         REG["Registry — lazily initialised<br/>routes · menu items · manifest fragments · deploy hooks"]
         DOPOST["WebApp doPost — route table<br/>each route declares its gate"]
         MENU["MenuHandler + addOns.common.universalActions<br/>built by iterating the registry"]
-        EXPORTER["GDX_ exporter — registered sub-app"]
+        EXPORTER["EXP_ exporter — registered sub-app"]
         CORELOGIC["Core — sync · tracker · teams · chips"]
     end
 
@@ -150,8 +189,8 @@ Each route is a record, not a position in a chain:
 | Field | Meaning |
 |---|---|
 | `action` | the wire string — **unchanged by any stage of *this* plan** (gts-284o's governance→document rename, resolved before stage 1, already moved `export_governance_json` → `export_document_json`; that is the last change this string sees), bound by `call_webapp.py`, `export_gas.py` and the test suite |
-| `gate` | `secret` · `testToken` · `open` — was implicit in statement order |
-| `handler` | function name |
+| `gate` | the auth class, as data rather than statement order. **Seven classes shipped** (`gts-8v8w`): `open` · `secret` · `testToken` · `adminSecret` · `signedAssertion` · `secretOrSignedAssertion` · `testTokenOrSecret`. The earlier three-value list here was a draft-time guess — corrected 2026-09-21 (`gts-an8x`); the vocabulary is closed and defined in plugin-contract.md §4.3 |
+| `handler` | function **name string**, or a wrapper that defers the lookup. A bare function reference is non-conformant — the route table literal is evaluated at load time, before `filePushOrder` has necessarily defined the handler. plugin-contract.md §2, §4.2 |
 | `owner` | `core` or a sub-app id — new, and what makes provenance reportable |
 
 `?cmd=version` stays routed ahead of every gate in both `doGet` and `doPost`,
@@ -159,7 +198,8 @@ exactly as today.
 
 ## A.6 Namespace and name binding (stage 3)
 
-GAS has one flat global namespace, so a sub-app prefix (`GDX_` proposed) is a correctness
+GAS has one flat global namespace, so a sub-app prefix (`EXP_` — decided, D2, superseding the
+earlier `GDX_` proposal) is a correctness
 requirement once two sub-apps share a script project, not a style preference. It is also the one
 change in this plan that is worth making under **every** outcome, including never splitting
 anything — so it lands at stage 3, ahead of the registry work, rather than after it.
@@ -189,6 +229,14 @@ touch again.
 ---
 
 # Part B — the three module models
+
+**HISTORY (recorded by nuuts-refactoring-plan.md D1, 2026-09-20):** the question this
+section poses is decided. Model **③ split repo, copied at deploy** was adopted, with one
+amendment closing its stated defect (no revision provenance): each contributing sub-app's
+git SHA and dirty-flag are stamped into the deployment ledger and the `?cmd=version`
+payload as part of compose step 4.3. Dirty-tree handling: warn on `--deploy-test`/
+`--deploy-dev`, fail on `--deploy-prod`. The comparison below is kept as the record of the
+options considered and why — see the plan's D1 for the current decision and rationale.
 
 ## B.1 The point of this section
 
@@ -279,8 +327,10 @@ Worth listing, because it is where alignment usually breaks:
 
 Each becomes a `human` bead rather than living here as prose:
 
-1. **Namespace prefix.** `GDX_` proposed. `DocX` was the first suggestion but
-   reads as `.docx`, which the Python half genuinely is.
+1. **Namespace prefix.** DECIDED (nuuts-refactoring-plan.md D2, 2026-09-17): `FMT_` Format ·
+   `AIT_` Action Item Tracker · `EXP_` Exporter — `EXP_` supersedes the `GDX_` originally
+   proposed here. `DocX` was the first suggestion but reads as `.docx`, which the Python half
+   genuinely is.
 2. **Sub-app source location under model ①.** `subapps/<id>/` vs `src/<id>/`.
    Affects the composer's default read path.
 3. **Whether the Python `document_export/` package follows the same model as the

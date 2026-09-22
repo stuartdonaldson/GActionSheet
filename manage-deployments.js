@@ -133,11 +133,21 @@ const config = {
     }),
   }),
 
+  // gts-q0a2 (review-260910.md stage `prod-surface-trim`): writes/removes .claspignore for the
+  // target about to be pushed, BEFORE `clasp push` runs — see scripts/deploy-hooks.js's
+  // syncClaspIgnore for what it excludes and why (PROD only; TestWebApp.js deliberately stays).
+  prePush: [
+    { name: 'Sync .claspignore for target', run: ({ targetKey }) => hooks.syncClaspIgnore(targetKey) },
+  ],
+
   postDeploy: [
     // Register WEBAPP_URL in Script Properties before anything reads getWebAppUrl().
+    // gts-g4ax: POST-based (set_webapp_url, WEBAPP_SECRET-gated) — doGet no longer
+    // self-registers it as a side effect of every anonymous hit.
     {
       name: 'Register WEBAPP_URL',
-      run: ({ deploymentId, label }) => hooks.pingWebappUrl(hooks.webAppUrl(deploymentId), label),
+      run: ({ deploymentId, label, settings }) =>
+        hooks.registerWebappUrl(hooks.webAppUrl(deploymentId), label, settings.webappSecret),
     },
     testOnly('Register test token', ({ deploymentId }) => hooks.registerTestToken(deploymentId)),
     testOnly('Register Axiom config', ({ deploymentId }) => hooks.registerAxiomConfig(deploymentId)),
@@ -194,8 +204,8 @@ const config = {
  * invariant, this stays project-local — but it runs clasp through the package's claspEnv, so the
  * credential-fallback bug (#1) is fixed here too.
  */
-async function deployDev(nonInteractive) {
-  console.log('\n🛠️  DEV push to HEAD');
+async function deployDev(nonInteractive, prodTrim = false) {
+  console.log('\n🛠️  DEV push to HEAD' + (prodTrim ? '  (--prod-trim: PROD-exclusion .claspignore applied)' : ''));
   const settings = loadSettings();
   const env = claspEnv(settings, config.targets.test.authKey);
 
@@ -212,6 +222,14 @@ async function deployDev(nonInteractive) {
   const version = `${pkg.version}.${pkg.build || 0}`;
   const now = new Date().toISOString();
   config.stamper({ root: ROOT, label: 'DEV', version, now, targetKey: 'dev', webAppUrl: devUrl });
+
+  // Not routed through the package's prePush hooks (this function bypasses deploy() entirely —
+  // see the docstring above) — call it directly so a routine DEV push doesn't inherit a stale
+  // PROD .claspignore left on disk by an earlier `deploy:prod` run. Always the full source tree
+  // by default, same as TEST: gts-q0a2's trim is PROD-only. `--prod-trim` is the one deliberate
+  // exception — review-260910.md stage 2's own validation step, which pushes the PROD-excluded
+  // build to the harmless DEV target rather than to real PROD to prove the exclusion is safe.
+  hooks.syncClaspIgnore(prodTrim ? 'production' : 'dev');
 
   if (!nonInteractive) {
     const proceed = await confirm({ message: 'Push to HEAD?', default: true });
@@ -261,7 +279,7 @@ async function main() {
   const args = process.argv.slice(2);
   const nonInteractive = args.length > 0;
 
-  if (args.includes('--deploy-dev')) return deployDev(nonInteractive);
+  if (args.includes('--deploy-dev')) return deployDev(nonInteractive, args.includes('--prod-trim'));
   if (args.includes('--manage')) return manageDeployments();
   if (args.includes('--verify-dev'))  return hooks.verifyConfig('dev');
   if (args.includes('--verify-test')) return hooks.verifyConfig('test');

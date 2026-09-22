@@ -34,7 +34,28 @@ var _GAS_RETRYABLE_ERROR_PATTERNS = [
   /^Service \w+ failed/i,
   /^Service invoked too many times/i,
   /^Internal error/i,
-  /server error occurred/i
+  /server error occurred/i,
+  // gts-a0t2 (2026-09-19): /^Unexpected error while getting the method or
+  // property/i WAS listed here and has been REMOVED. It is not a transience
+  // shape at all.
+  //
+  // It was added on the theory that the Docs Advanced Service reports transient
+  // failures as a generic client-side property-access error. Root-cause analysis
+  // disproved that: the message is what Apps Script emits when a request payload
+  // cannot be SERIALIZED -- in the observed case a NaN in
+  // paragraphStyle.spaceAbove.magnitude, produced by a style id missing from a
+  // lookup table. The failure is deterministic and permanent: three retries ~1s
+  // apart failed byte-identically on a byte-identical payload.
+  //
+  // Listing it here was actively harmful. It turned an immediate, fixable
+  // programming error into three attempts and ~2s of pointless latency, and
+  // labelled it "transient Google-side noise" in the logs -- which is precisely
+  // why the real cause survived four investigation sessions. Payloads are now
+  // validated before submission by _gcFmtAssertSerializable (GcFormatRules.js),
+  // which fails with the offending field path named.
+  //
+  // Do not re-add it. If this message appears again it means something built a
+  // request containing a value that cannot go on the wire -- find that value.
 ];
 
 /**

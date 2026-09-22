@@ -176,6 +176,45 @@ ENTRY_POINT_REGISTRY: dict[str, str] = {
     "onDocumentExportAndPdfMenu": "[menu] onDocumentExportAndPdfMenu (Procedure-Exporter.js, appsscript.json "
         "addOns.common.universalActions) — same as onDocumentExportMenu with exportPdf=true, additionally "
         "writes a PDF export file to Drive",
+    # ── GC Format (gts-atpv.2, Slice) — docs/interfaces/gc-format.md ─────────────────
+    # One route, three UI surfaces (universal action, homepage card button, classic Docs
+    # menu). The Slice route mutates nothing; the hardening [TST] beads gts-atpv.4/.6/.8
+    # tag the call-sites once rules land, which is what clears the DEFERRED rows below.
+    "gc_format_document": "[route] gc_format_document (WebApp.js, _handleGcFormatDocument) — "
+        "WEBAPP_SECRET-gated GC formatting enforcement; re-resolves the add-on's selection "
+        "descriptor via Docs.Documents.get() and (from gts-atpv.3 on) applies the rule set",
+    "onGcFormatUniversalAction": "[addon] onGcFormatUniversalAction (GcFormat.js, appsscript.json "
+        "addOns.common.universalActions 'Format (GC)') — primary GC Format surface; proxies to "
+        "gc_format_document (ADR-0030)",
+    "onGcFormatCard": "[card] onGcFormatCard (GcFormat.js) — homepage-card 'Format (GC)' button; "
+        "same dispatch as the universal action",
+    "menuGcFormatActiveDoc": "[menu] menuGcFormatActiveDoc (GcFormat.js, Docs 'Action Sync > "
+        "Format (GC)') — the only GC Format surface able to show a modal dialog, which since "
+        "gts-atpv.17 is the whole flow: one self-contained HtmlService dialog "
+        "(src/GcFormatDialog.html) driving gc_format_get_dialog_context/gc_format_run_stage over "
+        "google.script.run, replacing the launcher-modal + popup-window + Google-Sign-In hop",
+    # ── GC Format, gts-atpv.14/.17 additions ──────────────────────────────────────────
+    "gc_format_get_saved_operations": "[route] gc_format_get_saved_operations (WebApp.js) — "
+        "WEBAPP_SECRET-gated read of a document's last-saved operations set; backs the four "
+        "'Re-apply (GC)' surfaces, which refuse to run when it comes back empty",
+    "gc_format_get_context": "[route] gc_format_get_context (WebApp.js) — signed-assertion-gated "
+        "read backing the configurator page: doc-scoped access tier, doc name/url, the operation "
+        "catalog, and the document's saved operations. Reads only; mutates nothing",
+    "gc_format_get_dialog_context": "[route] gc_format_get_dialog_context (WebApp.js, gts-atpv.17) "
+        "— WEBAPP_SECRET-gated read backing the classic-menu dialog: the operation catalog plus "
+        "the document's saved operations. Reads only; mutates nothing",
+    "gc_format_run_stage": "[route] gc_format_run_stage (WebApp.js, gts-atpv.17) — WEBAPP_SECRET-"
+        "gated; computes the stage plan server-side and runs ONE stage through the same "
+        "_gcFormatExecute core gc_format_document uses, so it mutates the document and persists "
+        "the saved-operations property exactly as that route does",
+    "menuGcFormatReapplyActiveDoc": "[menu] menuGcFormatReapplyActiveDoc (GcFormat.js, Docs "
+        "'Action Sync > Re-apply (GC)') — re-runs the document's saved operation set with no "
+        "selection UI, reporting via Ui.alert",
+    "onGcFormatReapplyUniversalAction": "[addon] onGcFormatReapplyUniversalAction (GcFormat.js, "
+        "appsscript.json addOns.common.universalActions 'Re-apply (GC)') — same dispatch as the "
+        "menu twin, rendering the result as a card",
+    "onGcFormatReapplyCard": "[card] onGcFormatReapplyCard (GcFormat.js) — homepage-card "
+        "'Re-apply (GC)' button; same dispatch as the universal action",
     # ── Admin doc-scan routes (AdminDocScan.js) — gts-4p1h ────────────────────────────
     # Previously absent from this registry entirely (surfaced by the 2026-09-06 intent review
     # of gts-xqls); all four have real call-site coverage in tests/test_admin_doc_scan.py's
@@ -229,6 +268,46 @@ ENTRY_POINT_REGISTRY: dict[str, str] = {
         "(Test > Setup And Sync), manual twin of the run_fixture + sync_document pair",
     "menuInsertTrackerTable": "[test-support menu] menuInsertTrackerTable() -> insertTrackerTable(docId) "
         "(Test > Insert Tracker Table), TestControl!A1-driven manual twin of onInsertTrackerTable",
+    # ── doPost route-class extraction sweep (gts-otmu, review-260910.md stage route-table) ──
+    # gts-8v8w converted WebApp.js's scattered `payload.action === 'x'` if-chain into
+    # WEBAPP_ROUTE_TABLE, a flat object literal check_entry_point_extraction.py can now
+    # reliably extract every doPost action name from (previously judged "judgement, not
+    # extraction" and left entirely untracked — this script's own docstring said so). These
+    # 12 are state-modifying routes the extraction sweep found with NO existing registry
+    # entry under any name; every one is deferred below (no confirmed scn.verify(...,
+    # entry_point=...) call-site as of 2026-09-10) rather than silently claimed as covered.
+    "sync_document": "[route] sync_document — production document sync write path "
+        "(WEBAPP_SECRET-gated); the bare route underlying menuSyncActiveDoc/onSyncNow",
+    "insert_tracker_table": "[route] insert_tracker_table — writes the tracker table into a "
+        "document body (WEBAPP_SECRET-gated); the bare route underlying "
+        "menuInsertTrackerActiveDoc/onInsertTrackerTable",
+    "team_edit_action": "[route] team_edit_action (TeamActionWrite.js) — verified-team-portal "
+        "edit route; _authorizeDocWrite (EDIT tier), reuses _editActionRowCore",
+    "team_patch_status": "[route] team_patch_status (TeamActionWrite.js) — verified-team-portal "
+        "status-change route; _authorizeDocWrite OR assignee-email match (R17), reuses "
+        "_patchActionStatusCore",
+    "admin_scan_track": "[route] admin_scan_track (AdminDocScan.js) — registers selected scan "
+        "candidates into DocData (upsert only, no doc open); admin-gated",
+    "append_doc_paragraph": "[test-support route] append_doc_paragraph — appends a paragraph to "
+        "a test document's body",
+    "create_doc_comment": "[test-support route] create_doc_comment — writes a Drive comment onto "
+        "a test document",
+    "seed_doc_content": "[test-support route] seed_doc_content — writes literal content into a "
+        "test document's body",
+    "rename_doc_for_test": "[test-support route] rename_doc_for_test — renames a test document "
+        "via the Drive API",
+    "export_document_json": "[test-support route] export_document_json — writes an export JSON "
+        "file for a test document",
+    "run_export_for_dialog_test": "[test-support route] run_export_for_dialog_test — drives the "
+        "export-dialog flow for a test document",
+    "forward_action_rows_test": "[test-support route] forward_action_rows_test — drives "
+        "_handleForwardActionRows' core loop directly with an explicit forwards[] payload "
+        "(gts-apcu)",
+    "clone_fixture_doc": "[test-support route] clone_fixture_doc (WebApp.js, gts-atpv.36) — "
+        "uploads base64 .docx bytes and converts to a native Google Doc (shares "
+        "_uploadAndConvertFixtureDocx with import_fixture_docx), giving every call a fresh "
+        "_testDocSuffix()-suffixed name so N calls produce N distinct clones (run isolation, "
+        "no name-matched trash sweep). Backs ScenarioSession.from_fixture_doc()",
 }
 
 # Handlers wired in src/ that scripts/check_entry_point_extraction.py extracts but which are
@@ -256,6 +335,54 @@ ENTRY_POINT_SOURCE_EXEMPT: dict[str, str] = {
     "menuProbeIdentity": "Test > Probe Identity -> PROBE_log('menu.identity') — probe log only.",
     "menuShowExportDialog": "Docs 'Export…' -> showDocumentExportDialog_() — opens the modal dialog; "
         "the export write path runs from the dialog and is covered via the export_document_json seam.",
+    # ── doPost route-class extraction sweep (gts-otmu, review-260910.md stage route-table) ──
+    # Read-only routes: named explicitly as such in this file's own prior comment ("Read-only
+    # doPost routes (find_sheet_actions, verify_action_rows, get_test_config, ...) remain
+    # prose-only, since the route class is out of that extractor's scope") -- that comment
+    # predates the extractor actually covering routes; these are that promise kept.
+    "dump_doc_paragraphs": "read-only Docs structural dump for paragraph-boundary diagnosis.",
+    "dump_raw_docs_api": "read-only unfiltered Docs.Documents.get() JSON dump (design-spike capture).",
+    "dump_export_index_for_test": "read-only dump of the export index.",
+    "find_sheet_actions": "read-only ActionSheet query (§16.9 find_sheet_actions).",
+    "read_team_actions": "read-only team-scoped reader (full filter surface).",
+    "get_document_actions": "read-only verified-portal document view (View B render).",
+    "get_export_progress_for_dialog_test": "read-only poll of export-dialog progress.",
+    "get_test_config": "read-only deployment health-check readback (Script Properties).",
+    "list_my_teams": "read-only team-switcher discovery — no teamId in the request by design.",
+    "list_team_actions": "read-only verified-team-portal listing.",
+    "verify_action_rows": "read-only consistency check (assignee/action/status vs. doc + "
+        "teamScope drift), no sheet or doc write.",
+    "verify_and_resolve_access": "read-only access-tier resolution.",
+    "verify_chip_integrity": "read-only post-sync doc chip assertion.",
+    "verify_logerror_redaction": "test-support probe: throws a synthetic exception through "
+        "GasLogger.logError() and returns a marker; writes no domain state.",
+    "version": "deploy-verification identity readback; routed ahead of every gate by design.",
+    "probe": "[PROBE] observability marker only, gated on payload.probe_run presence not a "
+        "credential; no domain state.",
+    "spike_check_access": "SPIKE.js read-only access-resolution probe; SPIKE_ENABLED-gated, "
+        "inert in every real deployment.",
+    "axiom_probe": "test-support Axiom-ingest sentinel probe; writes a log entry, no domain state.",
+    # Deploy-time / ops config setters: written once per deploy by manage-deployments.js's
+    # postDeploy hooks (scripts/deploy-hooks.js) or, for the admin pair, by a human operator via
+    # scripts/call_webapp.py -- never called by an automated scn scenario.
+    "set_axiom_config": "deploy-time config setter (Axiom ingest token/dataset), ops-only.",
+    "set_export_config": "deploy-time config setter (export root folder id), ops-only.",
+    "set_webapp_url": "deploy-time config setter (gts-g4ax); registers WEBAPP_URL, ops-only.",
+    "flush_access_cache": "admin cache-bust for the access-resolution cache; no durable domain "
+        "state, ADMIN operator escape hatch only.",
+    "bootstrapSecret": "one-time ADMIN_SECRET bootstrap (Admin.js); ops-only, refuses to run "
+        "again once set.",
+    "setScriptProperties": "ADMIN_SECRET-gated ops config setter (Admin.js); never called by an "
+        "automated scenario.",
+    # SPIKE.js/SPIKE-CommentPosition.js routes: genuinely state-modifying per their own module
+    # docstrings, but flag-gated inert in every real deployment (SPIKE_ENABLED/
+    # SPIKE_COMMENT_POSITION_ENABLED both default false) and SPIKE-CommentPosition.js is
+    # additionally excluded from the PROD push entirely (gts-q0a2). Exempt as dev-only harness,
+    # not tracked as product state.
+    "spike_seed_access": "SPIKE_ENABLED-gated dev-only harness; 'Temporarily mutates real "
+        "sharing' per SPIKE.js's own docstring, not reachable in any real deployment.",
+    "spike_comment_position": "SPIKE_COMMENT_POSITION_ENABLED-gated AND PROD-excluded "
+        "(gts-q0a2); not reachable in any real deployment.",
 }
 
 # src/ handler name -> ENTRY_POINT_REGISTRY key, for the cases where the registry key is not the
@@ -264,6 +391,12 @@ ENTRY_POINT_SOURCE_EXEMPT: dict[str, str] = {
 ENTRY_POINT_SOURCE_ALIASES: dict[str, str] = {
     "onSyncNow": "syncDocument.onSyncNow",
     "_submitImport": "importSelectedSubmit",
+    # gts-otmu (review-260910.md stage route-table): the "route" extraction class's
+    # handler IS the literal payload.action string (WEBAPP_ROUTE_TABLE's own keys),
+    # which for these two differs from the pre-existing registry key chosen when they
+    # were registered under a UI-flow-based name instead of the raw route string.
+    "list_importable_actions": "importList",
+    "import_selected_for_test": "importSelectedForTest",
 }
 
 # Deferred entry points (GTaskSheet-z6f8 / EPIC GTaskSheet-rz4k). Maps a registered entry point
@@ -388,6 +521,76 @@ ENTRY_POINT_DEFERRED: dict[str, str] = {
     "resumeAdminDocScan": "tests/test_admin_doc_scan.py's AC5 invokes this trigger handler via the "
         "admin_scan_pass real-trigger-fire helper described in the file's own docstring — same "
         "untagged-assertion shape as admin_scan_start — gts-4p1h.",
+    # gts-atpv.2 (GC Format Slice) — the route and its three UI surfaces are newly wired and
+    # deliberately non-mutating in this bead; the hardening [TST] beads gts-atpv.4/.6/.8 author
+    # the tagged call-sites once the rule set lands. Deferred, not claimed as covered.
+    "gc_format_document": "Slice route: resolves the range and mutates nothing, so there is no "
+        "durable state to assert yet. Tagged call-site arrives with the first enforced rule "
+        "(gts-atpv.3/.4) — gts-atpv.2.",
+    "onGcFormatUniversalAction": "CardService universalAction with no headless call-site — same "
+        "shape as onDocumentExportMenu's deferral; covered indirectly through gc_format_document "
+        "once that route is tagged — gts-atpv.2.",
+    "onGcFormatCard": "homepage-card button handler; same no-headless-call-site deferral as its "
+        "universal-action twin — gts-atpv.2.",
+    "menuGcFormatActiveDoc": "Docs menu item — the harness runs in Sheets context, so Docs menu "
+        "items are unreachable; same deferral as menuSyncActiveDoc/menuInsertTrackerActiveDoc "
+        "(GTaskSheet-lmsd) — gts-atpv.2.",
+    # gts-atpv.14/.17 — newly registered above; no tagged scn.verify(..., entry_point=...)
+    # call-site yet. Deferred explicitly rather than counted as covered (implementation-gate
+    # Step 7): the hardening [TST] bead for gts-atpv.17 owns closing these.
+    "gc_format_get_saved_operations": "read-only route with no durable state to assert; its "
+        "call-sites are the four Re-apply surfaces, themselves deferred below — gts-atpv.14.",
+    "gc_format_get_context": "read-only route; no durable state to assert — gts-atpv.14.",
+    "gc_format_get_dialog_context": "read-only route; no durable state to assert. The durable "
+        "claim it DOES make (the dialog renders the server catalog rather than a literal, AC2/AC9) "
+        "is asserted against this route by gts-atpv.17's hardening [TST] — gts-atpv.17.",
+    "gc_format_run_stage": "MUTATING and not yet covered: the stage plan's ordering constraints "
+        "and the shared-core equivalence with gc_format_document are exactly what gts-atpv.17's "
+        "blocking hardening [TST] asserts. Deferred, NOT claimed as covered — gts-atpv.17.",
+    "menuGcFormatReapplyActiveDoc": "Docs menu item — unreachable from the Sheets-context harness; "
+        "same deferral as menuGcFormatActiveDoc — gts-atpv.14.",
+    "onGcFormatReapplyUniversalAction": "CardService universalAction with no headless call-site — "
+        "same shape as its Format twin's deferral — gts-atpv.14.",
+    "onGcFormatReapplyCard": "homepage-card button handler; same no-headless-call-site deferral as "
+        "its universal-action twin — gts-atpv.14.",
+    # gts-otmu (review-260910.md stage route-table) — doPost route-class extraction sweep.
+    # These 12 are newly registered above (ENTRY_POINT_REGISTRY) with no confirmed
+    # scn.verify(..., entry_point=...) tagged call-site as of 2026-09-10 -- deferred rather
+    # than silently claimed as covered, same shape as gts-u6ew.11's sweep above.
+    "sync_document": "production route with existing coverage via tests/test_sync_*.py and "
+        "test_journey.py, but not via a tagged scn.verify(..., entry_point='sync_document') "
+        "call-site — gts-otmu.",
+    "insert_tracker_table": "existing coverage in tests/test_insert_tracker_table_route.py, "
+        "untagged — gts-otmu.",
+    "team_edit_action": "existing coverage in tests/test_team_write_routes.py / "
+        "test_team_write_hardening.py, untagged — gts-otmu.",
+    "team_patch_status": "existing coverage in tests/test_team_write_routes.py / "
+        "test_team_write_hardening.py, untagged — gts-otmu.",
+    "admin_scan_track": "existing coverage in tests/test_admin_doc_scan.py, untagged, same "
+        "shape as its admin_scan_start/status/resume siblings above — gts-otmu.",
+    "append_doc_paragraph": "existing coverage in tests/test_f3me1_append_idempotency.py, "
+        "untagged — gts-otmu.",
+    "create_doc_comment": "test-support route; no confirmed tagged call-site found in a "
+        "repo-wide search as of 2026-09-10 — gts-otmu.",
+    "seed_doc_content": "test-support route; no confirmed tagged call-site found in a "
+        "repo-wide search as of 2026-09-10 — gts-otmu.",
+    "rename_doc_for_test": "test-support route; no confirmed tagged call-site found in a "
+        "repo-wide search as of 2026-09-10 — gts-otmu.",
+    "export_document_json": "existing coverage in tests/test_apt_scanner_lane.py and the "
+        "document-export test suite, untagged — gts-otmu.",
+    "run_export_for_dialog_test": "test-support route; no confirmed tagged call-site found "
+        "in a repo-wide search as of 2026-09-10 — gts-otmu.",
+    "forward_action_rows_test": "existing coverage in tests/test_import.py (gts-apcu's "
+        "duplicate-forward-guard scenario), untagged — gts-otmu.",
+    # gts-atpv.36 — clone_fixture_doc, newly registered above. Verified live this session via
+    # a one-off manual script (ok:true/docId/mimeType, two distinct clones, malformed-call
+    # early-return) and via ScenarioSession.from_fixture_doc()'s smoke run, but neither goes
+    # through a tagged scn.verify(..., entry_point='clone_fixture_doc') call-site — that lands
+    # with gts-atpv.37/.46's hardening tests, which are the actual scenario callers of
+    # from_fixture_doc(). Deferred, not claimed as covered.
+    "clone_fixture_doc": "manually verified live (ok:true response, distinct docIds across two "
+        "calls, malformed-call error path) and via ScenarioSession.from_fixture_doc()'s smoke "
+        "run, but no tagged scn.verify() call-site yet — gts-atpv.37/.46 own that — gts-atpv.36.",
 }
 
 __all__ = [

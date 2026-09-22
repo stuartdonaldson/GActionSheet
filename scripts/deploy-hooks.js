@@ -8,7 +8,8 @@
  * owns the pipeline (auth, stamp, push, redeploy, verify, summary); everything here is
  * GActionSheet-specific and stays in GActionSheet:
  *
- *   pingWebappUrl        registers WEBAPP_URL in Script Properties right after a deploy
+ *   registerWebappUrl    registers WEBAPP_URL in Script Properties right after a deploy (POST,
+ *                        gts-g4ax) and confirms reachability
  *   registerTestToken    mints + registers the per-deployment TEST_TOKEN, persists it for pytest
  *   registerAxiomConfig  pushes the Axiom ingest token/dataset so GasLogger.flush() can POST
  *   registerExportConfig pushes the export-isolation root folder id
@@ -34,29 +35,51 @@ function webAppUrl(deploymentId) {
 }
 
 /**
- * Hit the WebApp's doGet endpoint to trigger WEBAPP_URL self-registration.
- * Ensures Script Properties['WEBAPP_URL'] is set to the correct URL for this
- * deployment immediately after push/deploy, before anything else reads it.
+ * Registers WEBAPP_URL in Script Properties via a WEBAPP_SECRET-gated POST
+ * (set_webapp_url, src/WebApp.js) — the deploy pipeline already knows the
+ * correct URL locally (computed from deploymentId, never fetched), so a
+ * secret-authenticated write here is strictly more reliable than the
+ * previous design (gts-g4ax, review-260910.md stage route-table), which
+ * made doGet self-register WEBAPP_URL as a side effect of the very request
+ * this hook GETs to confirm reachability. doGet is now read-only.
  *
- * Uses a plain unauthenticated fetch — access=ANYONE means the function runs
- * regardless of auth; the script runs as USER_DEPLOYING.
+ * Still performs the plain `?deploy=1` GET afterward, unauthenticated
+ * (access=ANYONE) — unchanged purpose: confirms the deployment is actually
+ * reachable and lets doGet log its 'webapp.deploy' Axiom marker for "a
+ * deployment just happened" queries.
  *
- * @param {string} url  The full WebApp URL to ping.
+ * @param {string} url  The full WebApp URL for this deployment.
  * @param {string} label  Human-readable label for console output.
+ * @param {string} secret  webappSecret from local.settings.json.
  */
-async function pingWebappUrl(url, label) {
-  console.log(`\n🌐 Pinging ${label} to register WEBAPP_URL...`);
-  // ?deploy=1 tells doGet() this ping is the post-deploy ping (not a routine
-  // health check or browser visit) so it can log a distinct 'webapp.deploy'
-  // marker — gives Axiom a clean "this deployment happened" event per deploy.
+async function registerWebappUrl(url, label, secret) {
+  console.log(`\n🌐 Registering WEBAPP_URL with ${label}...`);
+  if (secret) {
+    try {
+      const resp = await fetch(url, {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ secret, action: 'set_webapp_url', webappUrl: url }),
+      });
+      const body = await resp.json();
+      console.log(body.ok ? '✅ WEBAPP_URL registered.' : `⚠️  Unexpected response: ${JSON.stringify(body)}`);
+    } catch (err) {
+      console.warn(`⚠️  Could not register WEBAPP_URL with ${label} (${err.message}).`);
+      console.warn(`   Run manually: python scripts/call_webapp.py set_webapp_url --data '{"webappUrl":"${url}"}'`);
+    }
+  } else {
+    console.warn('⚠️  webappSecret not set in local.settings.json — skipping WEBAPP_URL registration.');
+  }
+
+  // ?deploy=1: unauthenticated reachability confirmation + Axiom 'webapp.deploy' marker.
   const deployUrl = url + (url.includes('?') ? '&' : '?') + 'deploy=1';
   try {
     const resp = await fetch(deployUrl);
     const body = await resp.text();
     const firstLine = body.split('\n')[0].slice(0, 80);
-    console.log(`✅ WEBAPP_URL registered. Response: ${firstLine}`);
+    console.log(`✅ ${label} reachable. Response: ${firstLine}`);
   } catch (err) {
-    console.warn(`⚠️  Could not ping ${label} WebApp (${err.message}) — WEBAPP_URL may be stale.`);
+    console.warn(`⚠️  Could not reach ${label} WebApp (${err.message}).`);
     console.warn(`   Run manually: curl "${url}"`);
   }
 }
@@ -408,12 +431,62 @@ function _printSurfaceHint(target) {
   console.log(`\n  ℹ  Surface checks (sidebar/chipHover/menu): pnpm run probe${target === 'prod' ? '  (ensure correct add-on installed)' : ''}`);
 }
 
+// gts-q0a2 (review-260910.md stage `prod-surface-trim`): PROD drops the dead-weight test/spike
+// surface (~5,130 lines between the two — 4,698 in TestFixtures.js alone) that has no production
+// caller (F2). TestWebApp.js (176 lines: _checkTestToken, _handleRunFixture) deliberately stays
+// in EVERY build — it is the shared token-validation module a dozen+ production ATDD routes in
+// WebApp.js call unconditionally; excluding it would need a typeof guard at each of those call
+// sites instead of the two this list actually needed (see review-260910.md stage 2 handoff for
+// the full accounting of what excluding TestFixtures.js/SPIKE-CommentPosition.js touches:
+// WebApp.js's run_fixture/spike_comment_position/bootstrap dispatch and MenuHandler.js's Setup/
+// Test submenus, all guarded with `typeof` so a PROD click/call degrades to a clean rejection or
+// a missing menu item instead of an uncaught ReferenceError).
+const PROD_EXCLUDED_SRC_FILES = ['TestFixtures.js', 'SPIKE-CommentPosition.js'];
+
+/**
+ * Writes (PRODUCTION) or removes (every other target) `.claspignore` before `clasp push` runs —
+ * wired as a `prePush` hook so it always reflects the target being pushed THIS run, not
+ * whichever one ran last. Patterns are relative to `rootDir` ('src'), matched against `clasp
+ * status` empirically (review-260910.md stage 2): a bare filename like `TestFixtures.js` excludes
+ * only that file, not `src/TestFixtures.js`. A custom `.claspignore` REPLACES clasp's built-in
+ * default ignore rules rather than adding to them, so the base pattern (everything, then
+ * un-ignore the extensions clasp actually pushes) has to be repeated here — dropping it would
+ * silently exclude every file, not just the five targeted ones.
+ *
+ * @param {string} targetKey  ctx.targetKey from the deploy pipeline ('test'|'production'|'dev').
+ */
+function syncClaspIgnore(targetKey) {
+  const claspIgnorePath = path.join(ROOT, '.claspignore');
+  if (targetKey === 'production') {
+    const lines = [
+      '**/**',
+      '!**/appsscript.json',
+      '!**/*.gs',
+      '!**/*.js',
+      '!**/*.ts',
+      '!**/*.html',
+      '.git/**',
+      'node_modules/**',
+      ...PROD_EXCLUDED_SRC_FILES,
+    ];
+    fs.writeFileSync(claspIgnorePath, lines.join('\n') + '\n', 'utf8');
+    console.log(`📋 .claspignore written for PRODUCTION — excluding: ${PROD_EXCLUDED_SRC_FILES.join(', ')}`);
+  } else if (fs.existsSync(claspIgnorePath)) {
+    fs.unlinkSync(claspIgnorePath);
+    console.log(`📋 .claspignore removed — ${targetKey.toUpperCase()} pushes the full source tree`);
+  } else {
+    console.log(`📋 .claspignore already absent — ${targetKey.toUpperCase()} pushes the full source tree`);
+  }
+}
+
 module.exports = {
   webAppUrl,
-  pingWebappUrl,
+  registerWebappUrl,
   registerTestToken,
   registerAxiomConfig,
   registerExportConfig,
   loadAuthCookies,
   verifyConfig,
+  syncClaspIgnore,
+  PROD_EXCLUDED_SRC_FILES,
 };

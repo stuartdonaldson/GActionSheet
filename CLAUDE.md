@@ -237,6 +237,14 @@ test structure is not required; the entry point may be exercised as part of any 
 
 **Backstop rules (LL resolve, gts-mpi9; scope narrowed 2026-07-24; entry point repointed
 2026-09-05 — gts-u6ew.1/`H13` — see below):**
+- `pnpm run lint` (ESLint over `src/`, `eslint.config.js` — gts-r2my, review-260910.md stage
+  `lint-baseline`) is required at **merge-gate**, alongside `pnpm run test:regression`. It runs in
+  seconds and exists specifically to catch the class of defect a full test sweep can miss in GAS's
+  flat global scope: a helper moved, renamed, or deleted in one file that another file still
+  references by name, surfacing at runtime as a production `ReferenceError` rather than a test
+  failure. `no-undef`/`no-unreachable`/`no-fallthrough` are `error`; `no-unused-vars` is `warn`
+  (real backlog — mostly GAS entry points ESLint's single-file view can't see the caller of —
+  intentionally not blocking merge yet).
 - `pnpm run test:regression` (full suite, not just the touched files — see "GAS Deployment" /
   Testing Strategy above for what it composes: `test:local` to completion, `test:live` only on its
   success) is required at **merge-gate**, and always before a hardening `[TST]` (gts-79dw.4.8-style)

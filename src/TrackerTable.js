@@ -84,7 +84,7 @@ function insertTrackerTable(docId, options) {
 
     GasLogger.log('tracker.insert.complete', { docId: docId, rowCount: dataRows.length });
   } catch (e) {
-    GasLogger.log('tracker.error', { msg: e.message, docId: docId });
+    GasLogger.logError('tracker.error', e, { docId: docId });
     throw e;
   } finally {
     GasLogger.flush();

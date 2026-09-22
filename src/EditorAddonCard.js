@@ -61,7 +61,7 @@ function onLinkPreview(e) { // eslint-disable-line no-unused-vars
     GasLogger.flush();
     return card;
   } catch (err) {
-    GasLogger.log('linkPreview.error', { msg: String(err), eu: _id.eu, au: _id.au });
+    GasLogger.logError('linkPreview.error', err, { eu: _id.eu, au: _id.au });
     GasLogger.flush();
     return _buildMessageCard('Preview error', 'Could not load action preview. Please report this to your administrator.\n\n' + String(err));
   }
@@ -131,7 +131,7 @@ function _submitCreateAction(e) {
       .setNavigation(CardService.newNavigation().updateCard(_buildMessageCard('Action created', _actionTokenPrefix(N) + ' ' + actionText + '\n\nSync now to record it in the ActionSheet.')))
       .build();
   } catch (err) {
-    GasLogger.log('actionTrigger.error', { msg: String(err), stack: err.stack ? err.stack.substring(0, 300) : '' });
+    GasLogger.logError('actionTrigger.error', err, { stack: err.stack ? err.stack.substring(0, 300) : '' });
     GasLogger.flush();
     return CardService.newActionResponseBuilder()
       .setNavigation(CardService.newNavigation().updateCard(
@@ -229,7 +229,7 @@ function _submitImport(e) {
       .setNavigation(CardService.newNavigation().updateCard(_buildImportCard(doc.getId(), false)))
       .build();
   } catch (err) {
-    GasLogger.log('importSelected.error', { msg: String(err), stack: err.stack ? err.stack.substring(0, 300) : '' });
+    GasLogger.logError('importSelected.error', err, { stack: err.stack ? err.stack.substring(0, 300) : '' });
     GasLogger.flush();
     return CardService.newActionResponseBuilder()
       .setNavigation(CardService.newNavigation().updateCard(

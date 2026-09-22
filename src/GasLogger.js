@@ -55,6 +55,12 @@ var GasLogger = (function () {
   var _parentOp = null;
   var _axiomConfig = null;
   var FLUSH_THRESHOLD = 25;
+  // gts-3y8q: cap on how many entries survive a failed flush before the oldest
+  // are dropped -- bounds growth if Axiom stays wedged for the rest of a long
+  // execution (e.g. a multi-hundred-doc syncAll sweep), rather than buffering
+  // without limit. getAxiomHealth() already surfaces the degraded state
+  // (AXIOM_DEGRADED_PROP), so an eventual drop here is diagnosable, not silent.
+  var MAX_BUFFERED_ENTRIES = 200;
 
   function _getFolder() {
     if (_folder) return _folder;
@@ -123,11 +129,33 @@ var GasLogger = (function () {
     }
   }
 
+  // gts-3y8q (review-260910.md stage route-table) test-only fault injection --
+  // mirrors RetryUtil.js's _gasRetryTestShouldForceFailure Script-Properties-
+  // counter pattern. A fixture sets '_TEST_FORCE_AXIOM_POST_FAIL_COUNT' to N;
+  // the next N calls to _postToAxiom() short-circuit to a synthetic failure
+  // (no real network call, no real credentials touched) instead of actually
+  // POSTing, decrementing the counter each time. Never trips outside the test
+  // harness -- production never sets this property.
+  function _gasLoggerTestShouldForceAxiomFailure() {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props.getProperty('_TEST_FORCE_AXIOM_POST_FAIL_COUNT');
+    if (!raw) return false;
+    var remaining = parseInt(raw, 10);
+    if (!remaining || remaining <= 0) return false;
+    props.setProperty('_TEST_FORCE_AXIOM_POST_FAIL_COUNT', String(remaining - 1));
+    return true;
+  }
+
   function _postToAxiom(entries) {
     var config = _getAxiomConfig();
     var token = config.token;
     var dataset = config.dataset;
     if (!token || !dataset) return true;
+    if (_gasLoggerTestShouldForceAxiomFailure()) {
+      Logger.log('GasLogger: test-forced Axiom POST failure (gts-3y8q, no real network call made)');
+      _setAxiomDegraded('test-forced-failure', 'synthetic test-forced Axiom POST failure (gts-3y8q)', entries);
+      return false;
+    }
     try {
       // Every event's payload nests under one 'data' field rather than being
       // spread as top-level keys (gts-pfyx follow-up). The 'nuuts' dataset hit
@@ -210,6 +238,38 @@ var GasLogger = (function () {
     }
   }
 
+  // gts-ywbm (review-260910.md stage lint-baseline): a fixed vocabulary, not a
+  // slice of the message text. Each pattern is tested against e.message
+  // internally (see _classifyErrorKeyword) but only the MATCHED KEYWORD NAME
+  // from this list is ever returned -- never the substring that matched, and
+  // never the message itself. Extend the list, don't add a fallback that
+  // echoes any part of the original text.
+  var _ERROR_KEYWORD_PATTERNS = [
+    ['not_found', /not found|no such (file|folder|document)|does not exist/i],
+    ['permission_denied', /permission|forbidden|access denied|insufficient (permission|scope)/i],
+    ['timeout', /timed? ?out|deadline exceeded/i],
+    ['quota_exceeded', /quota|rate limit|too many requests/i],
+    ['invalid_argument', /invalid (argument|value|request)|bad request/i],
+    ['already_exists', /already exists|duplicate/i],
+    ['unauthenticated', /unauthenticated|unauthorized|invalid credentials|invalid token/i],
+    ['locked', /lock(ed)? (could not|failed|timeout)|could not obtain lock/i],
+  ];
+
+  /**
+   * Classifies e.message against a fixed keyword vocabulary WITHOUT ever
+   * returning any part of the message itself. Reads e.message internally
+   * (necessary to classify it) but the only thing that ever leaves this
+   * function is one of the literal keyword strings above, or 'other'.
+   */
+  function _classifyErrorKeyword(e) {
+    var msg = '';
+    try { msg = (e && e.message) ? String(e.message) : ''; } catch (_readErr) { msg = ''; }
+    for (var i = 0; i < _ERROR_KEYWORD_PATTERNS.length; i++) {
+      if (_ERROR_KEYWORD_PATTERNS[i][1].test(msg)) return _ERROR_KEYWORD_PATTERNS[i][0];
+    }
+    return 'other';
+  }
+
   return {
     enable: function () { _enabled = true; },
     disable: function () { _enabled = false; },
@@ -275,20 +335,63 @@ var GasLogger = (function () {
       if (_entries.length >= FLUSH_THRESHOLD) this.flush();
     },
 
+    /**
+     * gts-ywbm: safe-by-construction alternative to `catch (e) { log(tag, {
+     * msg: e.message }) }` -- the mistake that shipped fetched document
+     * content to Axiom (gts-gwyg, 2026-09-01exportError incident, 86 events).
+     * `extra` is caller-supplied fields (never derived from `e`); the payload
+     * this actually logs adds only `errorName` (e.name) and `errorKeyword`
+     * (see _classifyErrorKeyword) -- e.message/String(e) are structurally
+     * unavailable here, not merely avoided by convention.
+     *
+     * @param {string} tag
+     * @param {*} e  the caught exception (or any thrown value)
+     * @param {Object} [extra]  additional safe, non-exception-derived fields
+     */
+    logError: function (tag, e, extra) {
+      var payload = {};
+      if (extra) {
+        for (var k in extra) {
+          if (Object.prototype.hasOwnProperty.call(extra, k)) payload[k] = extra[k];
+        }
+      }
+      var name = 'Error';
+      try { name = (e && e.name) ? String(e.name) : 'Error'; } catch (_nameErr) { name = 'Error'; }
+      payload.errorName = name;
+      payload.errorKeyword = _classifyErrorKeyword(e);
+      this.log(tag, payload);
+    },
+
     // Returns true if the flush's sink write succeeded (or there was nothing to
     // flush), false if the Axiom POST came back non-2xx / threw (gts-pfyx --
     // previously this was never surfaced to the caller at all).
+    //
+    // gts-3y8q: a failed Axiom POST no longer discards the batch -- previously
+    // _entries was cleared unconditionally after _postToAxiom, so a transient
+    // ingest failure during any automatic FLUSH_THRESHOLD-triggered flush
+    // permanently and silently dropped that batch, with no retry. Failed
+    // entries now stay buffered for the next flush() call (bounded by
+    // _MAX_BUFFERED_ENTRIES above) instead.
     flush: function () {
       if (_entries.length === 0) return true;
       var axiom = _getAxiomConfig();
-      var ok = true;
       if (axiom.token && axiom.dataset) {
-        ok = _postToAxiom(_entries);
-      } else {
-        _writeToFile(_entries);
+        var ok = _postToAxiom(_entries);
+        if (ok) {
+          _entries = [];
+        } else if (_entries.length > MAX_BUFFERED_ENTRIES) {
+          var dropped = _entries.length - MAX_BUFFERED_ENTRIES;
+          Logger.log('GasLogger: dropping ' + dropped + ' oldest buffered entries after a failed '
+            + 'flush (cap=' + MAX_BUFFERED_ENTRIES + ') -- Axiom ingest appears wedged, see '
+            + 'AXIOM_INGEST_DEGRADED / getAxiomHealth()');
+          _entries = _entries.slice(dropped);
+        }
+        // else: kept buffered for the next flush() call to retry.
+        return ok;
       }
+      _writeToFile(_entries);
       _entries = [];
-      return ok;
+      return true;
     },
 
     // Cheap health check for a human or test harness: null if Axiom ingest is

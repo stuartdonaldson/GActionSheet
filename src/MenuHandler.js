@@ -5,6 +5,62 @@
  * onOpen() is a simple trigger — must NOT call DriveApp or any authorized service.
  */
 
+/**
+ * Builds the "Setup" submenu, omitting "Bootstrap Test Properties"
+ * (bootstrap(), TestFixtures.js) under the same gts-q0a2 PROD-exclusion
+ * rule as _buildTestSubMenu below.
+ */
+function _buildSetupSubMenu() {
+  var menu = SpreadsheetApp.getUi().createMenu('Setup')
+    .addItem('Ensure Sheet Structure', 'menuEnsureSheetStructure')
+    .addItem('Initialize Triggers', 'menuInitializeTriggers');
+  if (typeof bootstrap === 'function') {
+    menu.addItem('Bootstrap Test Properties', 'menuBootstrap');
+  }
+  menu.addItem('Configure Action Format', 'menuConfigFormat');
+  return menu;
+}
+
+/**
+ * Builds the "Test" submenu, omitting the items that call into
+ * TestFixtures.js when that file isn't part of this build (gts-q0a2 excludes
+ * it from the PROD push). A bare item bound to a function whose defining
+ * file was excluded would throw ReferenceError the moment someone clicked
+ * it; the intended PROD gate is simply not offering the item at all, the
+ * same treatment gts-q0a2's design gives run_fixture and spike_comment_position
+ * (see WebApp.js). typeof, not a bare reference, so this check itself never
+ * throws regardless of which build it runs in.
+ *
+ * setupTestFixtures/debugDocBody/setupAndSync/verifyConsistencyForTest/
+ * beginTestSession/endTestSession all live in TestFixtures.js — one typeof
+ * check on any one of them (setupTestFixtures) stands for all six, since
+ * they are excluded or included together as one file.
+ */
+function _buildTestSubMenu() {
+  var hasFixtures = typeof setupTestFixtures === 'function';
+  var menu = SpreadsheetApp.getUi().createMenu('Test');
+  if (hasFixtures) {
+    menu
+      .addItem('Begin Session', 'menuBeginTestSession')
+      .addItem('End Session', 'menuEndTestSession')
+      .addItem('Setup Fixture', 'menuSetupFixture');
+  }
+  menu.addItem('Sync Document', 'menuSyncDocument');
+  if (hasFixtures) {
+    menu
+      .addItem('Setup And Sync', 'menuSetupAndSync')
+      .addItem('Verify Consistency', 'menuVerifyConsistency');
+  }
+  menu.addItem('Insert Tracker Table', 'menuInsertTrackerTable')
+    .addItem('Run Archive', 'menuRunArchive')
+    .addItem('Cleanup Test Docs', 'menuCleanupTestDocs');
+  if (hasFixtures) {
+    menu.addItem('Debug Doc Body', 'menuDebugDocBody');
+  }
+  menu.addItem('Probe Identity', 'menuProbeIdentity'); // [PROBE]
+  return menu;
+}
+
 function onOpen() {
   // Simple trigger: authorized services (DriveApp, UrlFetchApp, GasLogger.flush()
   // which hits both) are unavailable here. Logger.log() is not — unconditional
@@ -31,27 +87,8 @@ function onOpen() {
       .createMenu('Action Sync')
       .addItem('Spreadsheet Sync All', 'menuSync')  // "Spreadsheet Sync All" -- no doc context
       .addSeparator()
-      .addSubMenu(
-        SpreadsheetApp.getUi().createMenu('Setup')
-          .addItem('Ensure Sheet Structure', 'menuEnsureSheetStructure')
-          .addItem('Initialize Triggers', 'menuInitializeTriggers')
-          .addItem('Bootstrap Test Properties', 'menuBootstrap')
-          .addItem('Configure Action Format', 'menuConfigFormat')
-      )
-      .addSubMenu(
-        SpreadsheetApp.getUi().createMenu('Test')
-          .addItem('Begin Session', 'menuBeginTestSession')
-          .addItem('End Session', 'menuEndTestSession')
-          .addItem('Setup Fixture', 'menuSetupFixture')
-          .addItem('Sync Document', 'menuSyncDocument')
-          .addItem('Setup And Sync', 'menuSetupAndSync')
-          .addItem('Verify Consistency', 'menuVerifyConsistency')
-          .addItem('Insert Tracker Table', 'menuInsertTrackerTable')
-          .addItem('Run Archive', 'menuRunArchive')
-          .addItem('Cleanup Test Docs', 'menuCleanupTestDocs')
-          .addItem('Debug Doc Body', 'menuDebugDocBody')
-          .addItem('Probe Identity', 'menuProbeIdentity') // [PROBE]
-      )
+      .addSubMenu(_buildSetupSubMenu())
+      .addSubMenu(_buildTestSubMenu())
       .addToUi();
     Logger.log(JSON.stringify({ tag: 'onOpen.sheetsMenu.added', ts: new Date().toISOString() }));
   } catch (e) {
@@ -64,10 +101,12 @@ function onOpen() {
   // from the Sheets menu's 'Spreadsheet Sync All' above.
   try {
     DocumentApp.getUi()
-      .createMenu('Action Sync')
-      .addItem('Document Sync', 'menuSyncActiveDoc') // "Document Sync" -- has doc context
-      .addItem('Force Refresh Style', 'menuForceRefreshActiveDoc')
+      .createMenu('NUUTS')
+      .addItem('Action Sync', 'menuSyncActiveDoc') // owner-requested rename 2026-09-17, overrides ADR-0031/gts-w9kx's "Document Sync" distinction from the Sheets menu's "Spreadsheet Sync All"
       .addItem('Insert Tracker', 'menuInsertTrackerActiveDoc')
+      .addItem('GC Format', 'menuGcFormatActiveDoc')
+      .addItem('GC Format (Again)', 'menuGcFormatReapplyActiveDoc')
+      .addItem('Force Refresh Style', 'menuForceRefreshActiveDoc')
       .addItem('Export…', 'menuShowExportDialog')
       .addToUi();
     Logger.log(JSON.stringify({ tag: 'onOpen.docsMenu.added', ts: new Date().toISOString() }));

@@ -38,12 +38,14 @@ Then, authenticated by the adminSecret stored in local.settings.json:
 import argparse
 import json
 import pathlib
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 
 _SETTINGS_PATH = pathlib.Path(__file__).parent.parent / "local.settings.json"
+_WEBAPP_JS_PATH = pathlib.Path(__file__).parent.parent / "src" / "WebApp.js"
 
 # Mirrors scn.session._HTTP_POST_MAX_ATTEMPTS/_HTTP_POST_RETRY_DELAY_S (gts-f3me.5
 # bumped both from 3/flat to 5/exponential) — see that module for why this is a
@@ -58,17 +60,56 @@ _ENV_URL_KEY = {
 }
 
 # Routes whose production (non-test-harness) callers authenticate with
-# webappSecret rather than testToken — see WebApp.js doPost's secret gate.
-# Everything NOT in WebApp.js's testToken-gated block above the secret check
-# (run_fixture, edit_action_row, find_sheet_actions, begin/end_journey_session,
-# append_doc_paragraph, verify_*, import_selected_for_test,
-# forward_action_rows_test) defaults to testToken instead.
-_SECRET_ROUTES = {
-    "upsert_action_rows", "sync_action_rows", "sync_document", "mark_doc_not_found",
-    "delete_action_row", "forward_action_rows", "list_importable_actions",
-    "get_test_config", "bootstrap", "set_test_token", "set_axiom_config", "axiom_probe",
-    "set_export_config",
-}
+# webappSecret rather than testToken — derived from WEBAPP_ROUTE_TABLE
+# (src/WebApp.js), not hand-listed, so this can't drift out of sync with the
+# table again the way it did (gc_format_get_saved_operations,
+# gc_format_get_dialog_context and gc_format_run_stage were all missing —
+# gate:'secret' in the table, defaulted to testToken here, so a manual call
+# needed `--auth secret` to work at all).
+_SECRET_GATES = ("secret", "secretOrSignedAssertion")
+# WEBAPP_ROUTE_TABLE entry shape this regex depends on: `<action>: { gate:
+# '<gate>', ...}` as one static object-literal property per route (see
+# WebApp.js's own comment above the table). If that shape ever changes this
+# silently returns fewer routes — _load_secret_routes()'s docstring below.
+_ROUTE_GATE_RE = re.compile(r"(\w+):\s*\{\s*gate:\s*'(\w+)'")
+
+
+def _load_secret_routes() -> set[str]:
+    """Pull the WEBAPP_SECRET-authenticating route names straight out of
+    WEBAPP_ROUTE_TABLE instead of maintaining a second, hand-written copy here
+    that can (and did) drift out of sync with it.
+
+    Includes both gate:'secret' (WEBAPP_SECRET is the only accepted
+    credential) and gate:'secretOrSignedAssertion' (WEBAPP_SECRET is one of
+    two accepted paths — ADR-0032's dual gate for gc_format_document, where
+    the add-on-side proxy sends `secret` and the browser-served configurator
+    page sends `assertion` instead). This script always speaks as the
+    add-on-side/external caller, i.e. the `secret` half of that OR.
+
+    Deliberately excludes gate:'signedAssertion'-only routes (e.g.
+    gc_format_get_context, team_sync_document, ...): those need a
+    GIS-verified ID token, a credential this script does not hold, and
+    sending `secret` for one of them would not authenticate it — a blind
+    "starts with gc_format_" or similar prefix match would get this wrong.
+
+    This is a static regex over the source text, not an import of
+    WEBAPP_ROUTE_TABLE itself (this is a standalone Python script, not GAS) —
+    if WEBAPP_ROUTE_TABLE's `{gate: '...'}` object-literal shape ever changes,
+    this needs updating too. Falls back to an empty set (== "everything
+    defaults to testToken") if src/WebApp.js can't be found, so running this
+    script from an unexpected cwd degrades rather than throwing.
+    """
+    try:
+        text = _WEBAPP_JS_PATH.read_text()
+    except FileNotFoundError:
+        return set()
+    return {
+        action for action, gate in _ROUTE_GATE_RE.findall(text)
+        if gate in _SECRET_GATES
+    }
+
+
+_SECRET_ROUTES = _load_secret_routes()
 
 
 def _load_settings() -> dict:

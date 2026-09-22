@@ -1,5 +1,11 @@
 # Staged plan — team portal, sync-read performance, and harness/suite tiering
 
+**PARTIALLY ON HOLD (2026-09-10, owner decision):** `gts-m8ll` (stage 3 `all-teams-coverage`) and
+`gts-d4q9` (stage `actions-snapshot-coverage`) have been re-homed to
+`knowledge-base/staging/review-260910.md` (stage `sync-prefetch`). `gts-lkaa` here still depends
+on `gts-m8ll`'s completion, so stage 3 stays blocked on that plan instead of stalling silently. Do
+not re-claim or re-label either bead here without another owner decision.
+
 **Contract:** `$DEVSTANDARD/doc-framework/planning-guide.md` §"Pattern D: Staged Execution".
 Beads own all state (AC, `stage:` grouping, `model:`, `human`). This document holds only
 sequencing rationale, deliverable previews and handoff notes.

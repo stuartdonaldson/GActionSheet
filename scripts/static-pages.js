@@ -92,7 +92,7 @@ module.exports = runStatic({
   projectName: 'GActionSheet',
   srcDir: 'static-portal/src',
   distDir: 'static-portal/dist',
-  stampedPages: ['index.html', 'doc.html'],
+  stampedPages: ['index.html', 'doc.html', 'gcformat.html'],
   webappUrl: { from: 'buildInfo', file: VERSION_JS, envField: 'env' },
 
   // gas-static stamps STATIC_BUILD_VERSION_ and STATIC_WEBAPP_URL_ itself. STATIC_ENV_LABEL_ is

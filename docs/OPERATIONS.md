@@ -376,6 +376,46 @@ Exit codes mirror `apt_lib.AptDiffResult.exit_code()`: 0 clean, 1 presentational
 into a fresh `ScenarioSession.new_doc()`) — `push`/`pull`/`bless` against one without `--doc` or a
 golden `doc:` header errors naming that.
 
+### GC Format fixture corpus (`gcFixtureDocId`)
+
+`tests/fixtures/gcformat/corpus.py` (gts-atpv.35) is the declarative source
+of truth for the GC Format tool's fixture corpus; `scripts/build_gc_fixture.py`
+renders it into the committed `tests/fixtures/gcformat/gc-master.docx` and
+`gc-degenerate.docx`. Regenerate with `python scripts/build_gc_fixture.py`
+after any corpus.py change; see `tests/fixtures/gcformat/MANIFEST.md` for
+the builder content hash and the ordered human-delta checklist a human
+applies after each import.
+
+Unlike `referenceDocId` above, **the master's Google Doc id is
+environment-specific and is never committed to the repo** (both docs carry
+deliberately GC-violating formatting a `.md`/plain-text round trip cannot
+express, and re-importing after any corpus change produces a new doc id).
+
+Import is automated (gts-atpv.41) — there is no human upload step:
+
+```bash
+python scripts/import_gc_fixture.py                       # gc-master.docx -> Drive root
+python scripts/import_gc_fixture.py --file tests/fixtures/gcformat/gc-degenerate.docx
+```
+
+This POSTs the .docx (base64) to the GAS WebApp's `import_fixture_docx`
+route (`testToken`-gated, `src/WebApp.js`), which converts it server-side via
+`DriveV3.Files.create` (Drive v3 — Drive v2's `Files.insert(...,
+{convert:true})` was rejected, see the route's own comment for why) and
+throws a named `FixtureDocxConversionError` unless Drive actually recorded
+the result as a native Google Doc (`application/vnd.google-apps.document`),
+not a .docx merely opened in the Docs editor's "Office editing mode" (same
+mimeType, indistinguishable in the UI, `DocumentApp.openById()` throws on
+it). Re-running the import replaces the previous Doc of the same name in the
+same folder rather than accumulating Drive orphans.
+
+`gcFixtureDocId` in `local.settings.json` is now an **optional cache**, not
+required environment state: a fresh clone with no `gcFixtureDocId` set can
+still run the format suite by running the import script above to produce
+one. `gc-degenerate.docx`'s resulting doc id, if cached, should be recorded
+as `gcFixtureDocIdDegenerate` so both fixtures resolve the same way
+`referenceDocId` does for the APT corpus.
+
 ### Test tiers
 
 Every collected test belongs to exactly one tier, decided by one **opt-in** marker and its

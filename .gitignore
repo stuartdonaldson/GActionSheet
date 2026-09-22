@@ -71,3 +71,9 @@ static-portal/dist/
 # stage apt-cli) is the only path from here into tests/fixtures/; nothing
 # under here is ever a golden.
 .apt-captures/
+
+# gts-q0a2 (review-260910.md stage `prod-surface-trim`): generated per push by
+# scripts/deploy-hooks.js's syncClaspIgnore prePush hook — present only for a
+# PRODUCTION push (excludes the test/spike surface), removed for every other
+# target. Transient build output, not project source.
+.claspignore

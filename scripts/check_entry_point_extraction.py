@@ -20,15 +20,23 @@ parsing JavaScript):
              project's _buildCardAction('h') wrapper          — src/*.js
   trigger    ScriptApp.newTrigger('h')                        — src/*.js
   simple     the GAS simple triggers, when defined at all     — src/*.js
+  route      src/WebApp.js's WEBAPP_ROUTE_TABLE keys (doPost's
+             `payload.action` names)                          — src/WebApp.js
 
-WHAT IS NOT EXTRACTED, deliberately: the doPost route class
-(`payload.action === 'x'` in src/WebApp.js). Routes are ~60 names of which
-the registry holds a deliberately chosen state-modifying subset, so an
-extractor there would need a read-only exemption list roughly as large as
-the registry itself — judgement, not extraction. Stage 8's deliverable is
-scoped to "a new menu*/on* handler in src/ that nobody registered"; the
-route class is tracked separately. Routes are therefore still hand-authored
-into the registry, and this script says nothing about them.
+route class history: originally out of scope here (see the stage-8 note this
+paragraph replaces) — extracting it from the pre-existing scattered
+`payload.action === 'x'` if-chain would have needed a read-only exemption
+list roughly the size of the registry itself, judgement rather than
+extraction. gts-8v8w (review-260910.md stage route-table) replaced that
+if-chain with WEBAPP_ROUTE_TABLE, a flat object literal whose top-level keys
+ARE every doPost action name — trivially and reliably extractable the same
+way MENU_ITEM_RE etc. already extract from a mechanical, name-in-a-fixed-
+position source. Extracted route names are accounted for through the SAME
+ENTRY_POINT_REGISTRY / ENTRY_POINT_SOURCE_EXEMPT dicts as every other class
+(action-name strings like 'upsert_action_rows' share no namespace collision
+with the camelCase UI-handler names already keying those dicts — several
+route names were already present there before this class existed, e.g.
+"patch_action_status", "run_fixture").
 
 ACCOUNTING RULE — every extracted handler must appear in exactly one of:
   * scn.contract.ENTRY_POINT_REGISTRY          (directly, or via
@@ -74,10 +82,18 @@ TRIGGER_RE = re.compile(r"newTrigger\(\s*'([A-Za-z0-9_]+)'\s*\)")
 # GAS simple triggers, extracted only when the project actually defines one.
 SIMPLE_TRIGGERS = ("onOpen", "onEdit", "onInstall", "onFormSubmit")
 
+# src/WebApp.js's `var WEBAPP_ROUTE_TABLE = { ... };` block (gts-8v8w) — every
+# top-level `actionName: {` key inside it, at exactly the table's own 2-space
+# indentation so a nested `enabledCheck: function () {`/`note: '...'` line
+# (indented further, and never itself ending the line in a bare `{`) is never
+# mistaken for a route name.
+ROUTE_TABLE_BLOCK_RE = re.compile(r"var WEBAPP_ROUTE_TABLE = \{(.*?)^\};", re.S | re.M)
+ROUTE_TABLE_KEY_RE = re.compile(r"^  ([A-Za-z_][A-Za-z0-9_]*):\s*\{", re.M)
+
 # Each extraction class and the minimum number of names a healthy repo yields.
 # A class dropping to zero means the pattern stopped matching, not that the
 # project stopped having menus — that is EXTRACTION ERROR, not a pass.
-MIN_EXPECTED = {"menu": 1, "addon": 1, "card": 1, "trigger": 1, "simple": 1}
+MIN_EXPECTED = {"menu": 1, "addon": 1, "card": 1, "trigger": 1, "simple": 1, "route": 1}
 
 
 class ExtractionError(RuntimeError):
@@ -89,13 +105,23 @@ def _defined_functions(js_text):
     return set(re.findall(r"^function\s+([A-Za-z0-9_]+)\s*\(", js_text, re.M))
 
 
+def _extract_route_table_keys(text):
+    """WEBAPP_ROUTE_TABLE's top-level keys — see ROUTE_TABLE_BLOCK_RE/
+    ROUTE_TABLE_KEY_RE above. Returns an empty set for a file with no such
+    table (i.e. every file except WebApp.js)."""
+    m = ROUTE_TABLE_BLOCK_RE.search(text)
+    if not m:
+        return set()
+    return set(ROUTE_TABLE_KEY_RE.findall(m.group(1)))
+
+
 def extract_from_js(js_sources):
     """Extract handler names from JavaScript sources.
 
     js_sources: {filename: text}. Returns {class: {handler: {filename, ...}}}.
     Pure — no filesystem access, so it is testable against synthetic sources.
     """
-    found = {"menu": {}, "card": {}, "trigger": {}, "simple": {}}
+    found = {"menu": {}, "card": {}, "trigger": {}, "simple": {}, "route": {}}
     for name, text in sorted(js_sources.items()):
         defined = _defined_functions(text)
         for cls, pattern in (
@@ -108,6 +134,8 @@ def extract_from_js(js_sources):
         for handler in SIMPLE_TRIGGERS:
             if handler in defined:
                 found["simple"].setdefault(handler, set()).add(name)
+        for route in _extract_route_table_keys(text):
+            found["route"].setdefault(route, set()).add(name)
     return found
 
 

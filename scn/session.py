@@ -15,6 +15,7 @@ It does NOT own assertion logic — evaluation lives in engine.py + assertions.p
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import json
@@ -615,6 +616,80 @@ class ScenarioSession:
             # sentinel object as `request` just to opt into Reporter creation
             # (e.g. test_scn_session.py's test doubles) — those aren't real
             # FixtureRequests and have no finalizer machinery to register with.
+            request.addfinalizer(instance._deferred_trash)
+        return instance
+
+    @classmethod
+    def from_fixture_doc(
+        cls,
+        settings: dict,
+        fixture_path: str | pathlib.Path,
+        *,
+        name: str | None = None,
+        request=None,
+    ) -> "ScenarioSession":
+        """Create a session over a clone of a committed .docx fixture (gts-atpv.36).
+
+        Reads `fixture_path`'s bytes from local disk, base64-encodes them, and
+        POSTs clone_fixture_doc (WebApp.js) -- the upload-and-convert route
+        shared with import_fixture_docx, but with no name-matched trash sweep:
+        every call gets a distinct clone (run isolation), unlike
+        import_fixture_docx's replace-by-name single canonical fixture Doc.
+
+        Modeled directly on new_doc() above: same instance-construction
+        shape, same JUnit http.attempts recording, same
+        request.addfinalizer deferred-trash registration. Differs only in
+        the POST payload and where docId comes from.
+
+        sourceId is the fixture's filename, carried into the GAS-side
+        fixture.clone log tag's sourceDocId field for correlation -- there
+        is no real Drive source id in this design, since the "source" is
+        local .docx bytes, not an existing Drive file (see
+        clone_fixture_doc's own docstring in WebApp.js).
+        """
+        fixture_path = pathlib.Path(fixture_path)
+        docx_bytes = fixture_path.read_bytes()
+        docx_base64 = base64.b64encode(docx_bytes).decode("ascii")
+
+        url = settings.get("webappTestUrl") or ""
+        token = settings.get("testToken") or ""
+        t0 = time.monotonic()
+        attempts_made: list[int] = []
+        result = _http_post(
+            url,
+            {
+                "action": "clone_fixture_doc",
+                "testToken": token,
+                "docxBase64": docx_base64,
+                "name": name or fixture_path.name,
+                "sourceId": fixture_path.name,
+            },
+            on_attempts=attempts_made.append,
+        )
+        dur_s = time.monotonic() - t0
+
+        doc_id = result.get("docId")
+        if not doc_id:
+            raise RuntimeError(f"clone_fixture_doc response missing docId: {result}")
+
+        instance = cls(
+            doc_id=doc_id,
+            sheet_id=settings["testSheetId"],
+            settings=settings,
+            request=request,
+        )
+        # Same reasoning as new_doc(): the Reporter is keyed on docId, so it
+        # doesn't exist until after this POST returns -- emit the HTTP event
+        # (and http.attempts, H7) as a synthetic first event now rather than
+        # leaving the clone invisible in the trace.
+        instance._reporter.event("HTTP", "clone_fixture_doc", dur_s=dur_s, _t_elapsed=0.0)
+        if attempts_made:
+            instance._reporter.junit("http.attempts", str(attempts_made[-1]))
+        if hasattr(request, "addfinalizer"):
+            # Deferred trash via the same generic end_journey_session path
+            # _deferred_trash() already uses (DriveApp setTrashed by docId,
+            # not journey-specific) -- see _deferred_trash()'s docstring for
+            # why teardown-phase trashing matters here too.
             request.addfinalizer(instance._deferred_trash)
         return instance
 
