@@ -390,15 +390,48 @@ def test_probe_parity_gone_single_vs_batch(settings, gas_log_dir, request):
     r2 = ScenarioSession.new_doc(settings, request=request)
     r3 = ScenarioSession.new_doc(settings, request=request)
     try:
-        r1.append_paragraph("AI-1: zc0w parity gone-case R1 (single-path leg)")
+        # gts-hpue: NOT "... (single-path leg)" etc. -- a literal AI-N: token's
+        # FIRST sync() (bare syncDocument(docId), conform=false — see
+        # TestFixtures.js's 'sync_document' fixture) only gets its chip
+        # inserted via the unconditional "materialize missing explicit
+        # status" conformance loop (SyncManager.js:332-338); it never goes
+        # through _assignPlaceholderTokens' newGlobalIds path (that's only
+        # for unnumbered "AI:"/"ACT:" placeholders, and these are already
+        # pre-numbered "AI-1:" by construction, to control N deterministically
+        # for this test's assertions). _extractStatusTokenTracked
+        # (SyncManager.js:1523, gts-28q/gts-v0py/gts-1tbe) treats ANY
+        # trailing "(...)" group -- regardless of its text -- as an explicit
+        # status annotation whenever nothing follows it, which flips
+        # hasExplicitStatus=true and skips that conformance flush. A trailing
+        # "(single-path leg)"-style descriptive note therefore silently
+        # suppresses R3's chip insertion forever (confirmed root cause of
+        # gts-hpue's "no leading inlineObjectElement" failure at
+        # checkpoint(INTEGRITY) — a real, deterministic effect of this test's
+        # own fixture text, not a live/timing race). Use " -- " instead of
+        # trailing parens so no text here is ever misread as a status token.
+        r1.append_paragraph("AI-1: zc0w parity gone-case R1 -- single-path leg")
         r1.sync()
-        r2.append_paragraph("AI-1: zc0w parity gone-case R2 (batch-path leg)")
+        r2.append_paragraph("AI-1: zc0w parity gone-case R2 -- batch-path leg")
         r2.sync()
-        r3.append_paragraph("AI-1: zc0w parity gone-case R3 (batch padding only)")
+        r3.append_paragraph("AI-1: zc0w parity gone-case R3 -- batch padding only")
         r3.sync()
 
         r1._post_fixture("trash_doc")
-        r2._post_fixture("trash_doc")
+
+        # R2 is deliberately NOT trashed here (gts-m9d8): leg 1 is a FULL
+        # syncAll over all tracked docs, and if R2 were already trashed at
+        # that point it would still be present in the (untouched) listing,
+        # so syncAll's normal isTrashed check (SyncManager.js:764) would mark
+        # it 'Doc Not Found' a full leg early -- via the fresh-detection
+        # branch, not the batch-path branch leg 2 exists to exercise. By leg
+        # 2, R2 would then already be in alreadyDocNotFound and take the
+        # silent revival-skip branch (SyncManager.js:704-707), 40 lines
+        # before the listingMiss emission (:745) -- so it could never log
+        # listingMiss, no matter how the batch path itself behaves. R2 is
+        # trashed just below, immediately before leg 2 forces it out of the
+        # listing, so it enters leg 2 still live-per-syncAll and is first
+        # detected as trashed via the batch-path fallback probe this test
+        # targets.
 
         # ── Leg 1: R1 (trashed) forced absent from the listing -- intended
         #    single-doc path (docId==testDocId, same working pattern as case
@@ -459,7 +492,29 @@ def test_probe_parity_gone_single_vs_batch(settings, gas_log_dir, request):
             )
 
         # ── Leg 2: R2 (trashed) + R3 (live) forced absent -- guaranteed batch
-        #    path (N>=2, regardless of any other backlog churn). ────────────
+        #    path (N>=2, regardless of any other backlog churn). R2 is
+        #    trashed here, not earlier alongside R1, precisely so leg 1's
+        #    full syncAll sees it as live and does not pre-mark it (see
+        #    comment above leg 1, gts-m9d8). ─────────────────────────────────
+        r2._post_fixture("trash_doc")
+
+        # Precondition (gts-m9d8): R2 must NOT already be 'Doc Not Found'
+        # entering leg 2. If something else races this gap (e.g. a
+        # background 30-min trigger sweep) and marks R2 early, leg 2 would
+        # silently take the alreadyDocNotFound revival-skip branch
+        # (SyncManager.js:704-707) and never log listingMiss for R2 -- the
+        # same failure mode this fix corrects. Fail loudly here instead of
+        # reproducing that confusing symptom deep in leg 2's assertions.
+        r2_precondition_rows = r2.find_sheet_actions()
+        assert r2_precondition_rows, "[zc0w] R2's Actions row disappeared before leg 2 could run"
+        for row in r2_precondition_rows:
+            assert row.sync_status != "Doc Not Found", (
+                f"[zc0w] R2 row {row.global_id!r} already marked 'Doc Not Found' before leg 2 "
+                f"started -- something raced the trash-then-sweep gap (e.g. a background "
+                f"trigger sweep); leg 2 cannot validly test the batch-path listingMiss tag "
+                f"once R2 has already entered the alreadyDocNotFound revival branch"
+            )
+
         op2 = str(uuid.uuid4())
         fence2 = clear_logs(gas_log_dir)
         _post_fixture_patient(
