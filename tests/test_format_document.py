@@ -15,8 +15,10 @@ pattern) rather than re-parsing with the same ooxml module under test.
 
 No network, no GAS, no local.settings.json.
 """
+import ast
 import io
 import re
+from pathlib import Path
 
 import docx
 import pytest
@@ -32,7 +34,72 @@ from gcformat_spec.conform import check_document
 from gcformat_spec.conform import front_matter_paragraph_count as _front_matter_paragraph_count
 from gcformat_spec.conform import heading_blocks as _heading_blocks
 
-pytestmark = pytest.mark.no_live_session
+# gts-x16f: this module exercises the GC Format tool suite (gcformat_spec /
+# document_format.archive), not the Action Item suite -- without an explicit
+# feature_format marker, tests/conftest.py's pytest_collection_modifyitems
+# stamps any item carrying neither a feature marker nor a named exclusion
+# marker `feature_action` by construction (the largest existing suite,
+# pyproject.toml's `_FEATURE_MARKERS` registry), which would silently drop
+# this module out of `pnpm run test:regression:format` / `-m feature_format`
+# entirely. gts-atpv.34 found this module carrying only `no_live_session` and
+# corrected it here.
+pytestmark = [pytest.mark.no_live_session, pytest.mark.feature_format]
+
+GCFORMAT_SPEC_ROOT = Path(__file__).resolve().parent.parent / "gcformat_spec"
+FORBIDDEN_ARCHIVE_IMPORT_PREFIX = "document_format.archive"
+
+
+def _module_names_imported_by(source: str) -> set[str]:
+    """Every dotted module name a single .py file's `import x` / `import x.y`
+    or `from x import y` statements name, at any nesting depth (including
+    inside functions/classes) -- ast.walk visits the whole tree, not just
+    module-level statements, so a locally-scoped import cannot hide from the
+    scan the way a plain text `import` grep could be fooled by e.g. a string
+    or comment containing the substring."""
+    names: set[str] = set()
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                names.add(alias.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                names.add(node.module)
+    return names
+
+
+def _gcformat_spec_archive_imports() -> dict[str, set[str]]:
+    """Static AST scan (gts-atpv.34 AC2): every .py file under gcformat_spec/
+    (a real filesystem walk, not a hand-maintained list of its modules, so a
+    file added to the package tomorrow is scanned automatically), mapped to
+    whichever of its imported module names are `document_format.archive`
+    itself or a submodule of it. A non-empty result means the oracle package
+    has taken a live dependency on the archived POC -- the seam gts-atpv.33
+    cut is no longer real."""
+    offenders: dict[str, set[str]] = {}
+    for path in sorted(GCFORMAT_SPEC_ROOT.rglob("*.py")):
+        imported = _module_names_imported_by(path.read_text())
+        hits = {
+            name
+            for name in imported
+            if name == FORBIDDEN_ARCHIVE_IMPORT_PREFIX
+            or name.startswith(FORBIDDEN_ARCHIVE_IMPORT_PREFIX + ".")
+        }
+        if hits:
+            offenders[str(path.relative_to(GCFORMAT_SPEC_ROOT.parent))] = hits
+    return offenders
+
+
+def test_gcformat_spec_does_not_import_document_format_archive():
+    """AC2 -- the oracle/archive seam gts-atpv.33 cut must hold: nothing
+    under gcformat_spec/ may import document_format.archive (or any of its
+    submodules). A real static scan of the package tree, not a hand-listed
+    module set, so a new gcformat_spec/ file added later is covered without
+    editing this test."""
+    offenders = _gcformat_spec_archive_imports()
+    assert offenders == {}, (
+        f"gcformat_spec/ must not import document_format.archive -- found: {offenders}"
+    )
 
 FIXTURE_PATH = "document_format/fixtures/gc-style-test.docx"
 SYNTHETIC_FIXTURE_PATH = "document_format/fixtures/gc-synthetic-test.docx"
@@ -146,6 +213,27 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     )
     # AC 4/5 — a mid-sentence mention (not "alone on a line") must not classify.
     assert classify.classify_style("Coordination: Also see Church Policy 04: Members.", None) is None
+
+    # Owner decision 2026-09-21 — a numbered (or bulleted) list item must
+    # never be reclassified even when its text alone would match the
+    # Policy/Procedure pattern; proven directly against apply_classification
+    # (not classify_style, which is list-membership-agnostic by design — the
+    # guard lives in the paragraph-level wrapper) on a hand-built fragment,
+    # since no fixture content coincidentally puts a matching pattern inside
+    # a list item.
+    list_item_fragment = (
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
+        "<w:r><w:t>Northlake Policy 07: Something New</w:t></w:r></w:p>"
+    )
+    reclassified_list_item: list[dict] = []
+    classified_list_item = classify.apply_classification(list_item_fragment, reclassified_list_item)
+    assert classified_list_item == list_item_fragment, "list item must not be mutated"
+    assert reclassified_list_item == [], "list item must not appear in the reclassification log"
+
+    non_list_fragment = "<w:p><w:r><w:t>Northlake Policy 07: Something New</w:t></w:r></w:p>"
+    reclassified_non_list: list[dict] = []
+    classify.apply_classification(non_list_fragment, reclassified_non_list)
+    assert reclassified_non_list, "sanity check: the same text DOES classify outside a list"
 
     # Regression signal (not a differential proof, see NOTES): every
     # Policy/Procedure-pattern paragraph already present in the fixture
@@ -340,7 +428,9 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     assert "<w:rFonts" not in stripped_superscript
     assert "<w:sz " not in stripped_superscript
     assert "<w:b/>" not in stripped_superscript
-    assert "<w:color" not in stripped_superscript
+    assert 'w:color w:val="FF0000"' in stripped_superscript, (
+        "manually-applied color must survive the strip (editorial review markup)"
+    )
 
     rstyle_fragment = (
         '<w:p><w:r><w:rPr><w:rStyle w:val="Hyperlink"/><w:color w:val="0000FF"/>'
@@ -349,7 +439,9 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     stripped_rstyle = strip.apply_direct_formatting_strip(rstyle_fragment)
     assert 'w:rStyle w:val="Hyperlink"' in stripped_rstyle, "AC9: hyperlink character style must survive"
     assert "<w:sz" not in stripped_rstyle
-    assert "<w:color" not in stripped_rstyle
+    assert 'w:color w:val="0000FF"' in stripped_rstyle, (
+        "manually-applied color must survive the strip (editorial review markup)"
+    )
 
     # AC 11 — anchored images (w:drawing) in the source are present in the
     # output; guarded blank-paragraph removal (D7) must not delete a
@@ -459,14 +551,20 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     )
     list_result = lists.apply_numbered_list_spacing(list_doc_xml, _NUMBERING_XML)
     list_paragraphs = re.findall(r"<w:p\b.*?</w:p>", list_result, re.S)
+    assert 'w:before="0"' in list_paragraphs[0], "item 1 of 3: no space above"
     assert 'w:after="0"' in list_paragraphs[0], "item 1 of 3: no spacing before item 2"
+    assert 'w:before="0"' in list_paragraphs[1], "item 2 of 3: no space above"
     assert 'w:after="0"' in list_paragraphs[1], "item 2 of 3: no spacing before item 3"
+    assert 'w:before="0"' in list_paragraphs[2], "item 3 of 3 (last item): no space above either"
     assert f'w:after="{styles.BETWEEN_PARAGRAPH_TWIPS}"' in list_paragraphs[2], (
-        "item 3 of 3 (last item): standard spacing before the next (non-list) paragraph"
+        "item 3 of 3 (last item): a single line of space before the next (non-list) paragraph"
     )
     assert "<w:spacing" not in list_paragraphs[3], "plain paragraph untouched"
     assert "<w:spacing" not in list_paragraphs[4], "bulleted item untouched (out of scope)"
     assert "<w:spacing" not in list_paragraphs[5], "bulleted item untouched (out of scope)"
+    assert 'w:before="0"' in list_paragraphs[6], (
+        "single-item numbered list (numId 2): no space above either"
+    )
     assert f'w:after="{styles.BETWEEN_PARAGRAPH_TWIPS}"' in list_paragraphs[6], (
         "single-item numbered list (numId 2): standard spacing, same as any last item"
     )

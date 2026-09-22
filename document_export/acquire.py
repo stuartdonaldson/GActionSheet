@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import pathlib
 import sys
+import urllib.error
+import urllib.request
 
 # document_export/ sits at the project root, sibling to scn/ and tests/ —
 # add the project root to sys.path so `from tests.helpers.download import
@@ -28,7 +30,13 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from tests.helpers.download import DownloadError, download_docx, fetch_doc_title  # noqa: E402
 
-__all__ = ["AcquisitionError", "acquire_docx_by_id", "acquire_docx_from_file", "resolve_title"]
+__all__ = [
+    "AcquisitionError",
+    "acquire_docx_by_id",
+    "acquire_docx_from_file",
+    "acquire_docx_from_url",
+    "resolve_title",
+]
 
 
 class AcquisitionError(Exception):
@@ -43,6 +51,24 @@ def acquire_docx_by_id(doc_id: str, *, timeout: int = 60) -> bytes:
         return download_docx(doc_id, timeout=timeout)
     except DownloadError as exc:
         raise AcquisitionError(str(exc)) from exc
+
+
+def acquire_docx_from_url(url: str, *, timeout: int = 60) -> bytes:
+    """Plain HTTP GET of a URL that serves a .docx directly (a generic
+    hosted link -- NOT a Google Docs share URL, which carries a docId and
+    should go through acquire_docx_by_id/the shared cookie session instead;
+    document_format/cli.py's dispatch handles that distinction before
+    calling this). No auth, no cookie session -- just stdlib urllib, since a
+    directly-hosted docx link has nothing to authenticate against that this
+    project's tooling knows about."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            data = resp.read()
+    except (urllib.error.URLError, OSError) as exc:
+        raise AcquisitionError(f"failed to fetch {url}: {exc}") from exc
+    if not data.startswith(b"PK\x03\x04"):
+        raise AcquisitionError(f"{url} did not return a .docx (bad zip magic bytes)")
+    return data
 
 
 def acquire_docx_from_file(path: str | pathlib.Path) -> bytes:

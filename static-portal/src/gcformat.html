@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>GC Format — NUUC Action Sheet</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  /* Same visual idiom as index.html/doc.html (View A/B) — carried over
+     verbatim so this page reads as one product with them, not a third one. */
+  :root{
+    --bg:#f6f8fb; --panel:#ffffff; --line:#d9e1ec; --text:#1f2937; --muted:#6b7280;
+    --blue:#2563eb; --blue2:#dbeafe; --green:#059669; --green2:#d1fae5; --red:#dc2626;
+    --amber:#d97706; --amber2:#fef3c7; --slate2:#e5e7eb;
+    --shadow:0 8px 28px rgba(15,23,42,.08);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+       background:linear-gradient(180deg,#eef2ff,#f8fafc 180px);color:var(--text)}
+  .page{max-width:640px;margin:0 auto;padding:18px 16px 40px}
+
+  .top{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+       box-shadow:var(--shadow);padding:14px 16px}
+  .title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+  .title h1{font-size:19px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:3px}
+  .sub a{color:inherit}
+  .who{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;
+       border:1px solid var(--line);background:#f9fafb;font-size:12px;color:var(--muted)}
+  .tag.edit{background:var(--green2);border-color:#a7f3d0;color:#065f46}
+  .tag.view{background:var(--slate2);border-color:#d1d5db}
+  .email{font-size:12.5px;color:var(--muted)}
+  .linkbtn{border:0;background:none;color:var(--blue);cursor:pointer;font:inherit;padding:0}
+
+  .scopeNote{font-size:11.5px;color:var(--muted);margin:8px 0 0}
+  .grp{margin-top:12px}
+  .grp>h2{font-size:11px;margin:0 0 5px;color:var(--muted);font-weight:700;text-transform:uppercase;
+          letter-spacing:.04em}
+  .grp>h2 .note{font-weight:400;text-transform:none;letter-spacing:0}
+  .ops{margin-top:6px;display:flex;flex-direction:column;gap:3px}
+  .op{display:flex;gap:8px;align-items:center;padding:5px 10px;border:1px solid var(--line);
+      border-radius:8px;background:#fbfcfe;min-width:0}
+  .op.locked{background:var(--panel);border-style:dashed}
+  .op.locked input{opacity:.5}
+  .op input{flex:none}
+  .op .body{flex:1 1 auto;min-width:0}
+  .op label{font-weight:600;cursor:pointer;display:block}
+  .op .opdesc{color:var(--muted);font-size:12px;margin-top:2px;line-height:1.4}
+  .op .spec{display:none;color:#9aa3ad;font-size:11px;margin-top:2px;font-style:italic}
+  body.showspec .op .spec{display:block}
+  .op .tags{flex:none;display:flex;flex-direction:column;gap:3px;align-items:flex-end}
+  .op .appliedTag{flex:none;font-size:10.5px;font-weight:600;color:#065f46;background:var(--green2);
+                  border:1px solid #a7f3d0;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .op .scopeTag{flex:none;font-size:10.5px;color:var(--muted);background:#f9fafb;
+                border:1px solid var(--line);padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .op .hazardTag{flex:none;font-size:10.5px;color:var(--amber);background:var(--amber2);
+                border:1px solid #f2d888;padding:1px 8px;border-radius:999px;white-space:nowrap}
+  .op .hazardTag.danger{color:var(--red);background:#fee2e2;border-color:#fecaca}
+
+  .actionsrow{margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  button.primary{background:var(--blue);color:#fff;border:0;border-radius:10px;padding:9px 16px;
+                 font:inherit;font-weight:600;cursor:pointer}
+  button.primary:disabled{opacity:.55;cursor:default}
+  button.secondary{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 14px;
+                   font:inherit;cursor:pointer}
+  label.dryrun{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+
+  .result{margin-top:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+          background:#fff}
+  .result h2{font-size:13px;margin:0 0 6px}
+  .result ul{margin:6px 0 0;padding-left:18px}
+  .result.ok{border-color:#a7f3d0;background:var(--green2)}
+  .result.err{border-color:#fecaca;background:#fef2f2;color:#991b1b}
+
+  .notice{margin-top:14px;padding:16px;border-radius:12px;border:1px solid var(--line);
+          background:#fff;color:var(--muted)}
+  .banner{margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid #fecaca;
+          background:#fef2f2;color:#991b1b;display:none}
+
+  .signin{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;
+           padding:60px 16px}
+  .signin h1{font-size:22px;margin:0}
+  .signin p{color:var(--muted);max-width:480px;margin:0}
+
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;
+         padding:9px 13px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.show{opacity:1}
+  .hidden{display:none !important}
+  .spinner{display:inline-block;width:13px;height:13px;border:2px solid #d9e1ec;
+           border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .buildbadge{position:fixed;bottom:8px;right:10px;font-size:11px;color:var(--muted);
+              background:rgba(255,255,255,.9);border:1px solid var(--line);border-radius:8px;
+              padding:3px 9px;z-index:60;pointer-events:none}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ============ Signed-out view ============ -->
+  <div id="signinView" class="top signin">
+    <h1>GC Format</h1>
+    <p>Sign in with the Google account your team lead added to a NUUC team folder to configure
+       and run GC formatting on this document.</p>
+    <div id="g_id_onload"
+         data-client_id="657771271619-8ebgf03k3rp872vlib3ibsktl9sk4ig1.apps.googleusercontent.com"
+         data-callback="onGoogleSignIn"
+         data-auto_select="false">
+    </div>
+    <div class="g_id_signin" data-type="standard" data-shape="pill"></div>
+    <div id="signinError" class="banner" style="max-width:480px"></div>
+  </div>
+
+  <!-- ============ Transitional view ============ -->
+  <div id="launchView" class="top signin hidden">
+    <span class="spinner" style="width:22px;height:22px;border-width:3px"></span>
+    <h1 id="launchMsg">Signing you in…</h1>
+  </div>
+
+  <!-- ============ Signed-in view ============ -->
+  <div id="appView" class="hidden">
+    <div class="top">
+      <div class="title">
+        <div>
+          <h1>GC Format <span id="titleSpinner" class="spinner hidden" style="margin-left:8px;vertical-align:middle"></span></h1>
+          <div class="sub" id="sub">—</div>
+        </div>
+        <div class="who">
+          <span class="email" id="whoEmail"></span>
+          <span class="tag" id="tierTag">—</span>
+          <button class="linkbtn" id="signOutBtn">Sign out</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="banner" id="loadError"></div>
+    <div class="notice hidden" id="noAccessNotice">
+      You don't currently have EDIT access to this document's team, so you can't run GC Format
+      here. If you believe this is wrong, contact your team lead.
+    </div>
+
+    <div id="formWrap" class="hidden">
+      <div class="scopeNote" id="scopeNote"></div>
+      <div class="ops" id="opsList"></div>
+      <div class="actionsrow">
+        <button class="primary" id="runBtn">Run GC Format</button>
+        <button class="secondary" id="dryRunBtn">Preview (dry run)</button>
+        <label class="dryrun"><input type="checkbox" id="allBox"> select all</label>
+        <label class="dryrun"><input type="checkbox" id="specBox"> show spec wording</label>
+        <button class="secondary" id="cancelBtn" style="margin-left:auto">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Replaces formWrap for the rest of this page's life once Run is clicked -- the checkbox
+         screen has no further value after that (nothing to go back and reselect mid-run), so this
+         view is a one-way transition: stage-by-stage progress building directly into the same
+         result list shown at the end, never a return to formWrap. -->
+    <div id="progressView" class="top hidden" style="margin-top:16px">
+      <div style="text-align:center;padding:10px 0 4px">
+        <span id="progressSpinner" class="spinner" style="width:18px;height:18px;border-width:3px"></span>
+        <span id="progressMsg" style="margin-left:8px;color:var(--muted)">Running GC Format…</span>
+      </div>
+      <ul id="stageList" style="list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:4px"></ul>
+      <div style="text-align:center;margin-top:16px">
+        <button class="secondary" id="cancelBtn2">Cancel</button>
+      </div>
+    </div>
+
+    <div class="result hidden" id="resultBox"></div>
+  </div>
+
+  <!-- ============ No ?doc= at all ============ -->
+  <div id="noDocView" class="top notice hidden">
+    This link doesn't name a document to configure.
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="buildbadge" id="buildBadge"></div>
+
+<script>
+// Build-time stamps (identical convention to index.html/doc.html) — left null
+// in the unbuilt source, stamped by scripts/build-static-portal.js.
+var STATIC_BUILD_VERSION_ = null;
+var STATIC_WEBAPP_URL_ = null;
+var STATIC_ENV_LABEL_ = null;
+
+const NUUC_DISPATCH_URL = 'https://script.google.com/macros/s/AKfycbwmoOPRDThQWDzMPU5H-6aVzvnprYbIL8yjbhLX3wBbi89ZY7cRLc2_yoYUK1H8LcX3/exec';
+const GACTIONSHEET_URL  = STATIC_WEBAPP_URL_;
+const ASSERTION_AUD = 'gactionsheet';
+
+// The picker's rows/groups (gts-atpv.28, outcome-grouped variant B) are SERVED, not
+// hardcoded (gts-atpv.17/ADR-0032). This page used to carry its own hand-maintained
+// OPERATIONS list with a comment asking the next editor to keep it in sync with
+// src/GcFormatRules.js — the duplication ADR-0032 is about escaping. gc_format_get_context
+// now returns _GC_FORMAT_PICKER_ROWS/_GC_FORMAT_PICKER_GROUPS/_GC_FORMAT_RULE_LABELS, so
+// this page renders whatever the current deployment defines and a new row costs nothing here.
+// pickerRow: {id, group, operations, ruleIds, label, desc, locked?, scopeTag?, hazard?}.
+// `operations` is the set of engine ops (contract §2) a checked row contributes; the request
+// actually sent is the UNION of every checked row's `operations` — never picked directly.
+let PICKER_ROWS = [];
+let PICKER_GROUPS = [];
+let RULE_LABELS = {};
+function ruleLabel(id){ return RULE_LABELS[id] || ('rule ' + id); }
+
+const $buildBadge_ = document.getElementById('buildBadge');
+function applyVersionState_(clientBuild, serverVersion){
+  const env = STATIC_ENV_LABEL_ ? STATIC_ENV_LABEL_ + ' · ' : '';
+  $buildBadge_.textContent = clientBuild ? (env + 'v' + clientBuild) : (env + 'unbuilt source');
+}
+applyVersionState_(STATIC_BUILD_VERSION_, null);
+
+const state = {
+  idToken: null, assertion: null, sub: '', email: '',
+  docId: null, tier: 'NONE',
+  docName: '', docUrl: '', savedOperations: [],
+  range: null, // captured selection, contract §3 — see QUERY_PARAMS.get('range') below
+  busy: false
+};
+
+const $ = (id) => document.getElementById(id);
+const opsListEl = $('opsList'), toastEl = $('toast');
+
+const QUERY_PARAMS = new URLSearchParams(location.search);
+state.docId = QUERY_PARAMS.get('doc') || null;
+// Selection captured at menu-click time by GcFormat.js's menuGcFormatActiveDoc/_gcFmtConfigOpenLink
+// (_gcFmtBuildRangeDescriptor) and relayed opaquely through doGet's landing page
+// (_handleGcFormatConfigPage) — this page has no other way to see the doc's live cursor, being a
+// separate, cross-origin browser context. Absent/unparseable means "whole document" (contract §3's
+// own default when `range` is omitted from gc_format_document).
+try {
+  const rawRange = QUERY_PARAMS.get('range');
+  state.range = rawRange ? JSON.parse(rawRange) : null;
+} catch (e) { state.range = null; }
+
+// ---- auth caching (identical convention to index.html/doc.html) --------
+const AUTH_STORAGE_KEY = 'nuucAsAuth.v1';
+const AUTH_RENEW_SKEW_SECONDS = 300;
+
+function _decodeJwtPayload(jwt){
+  try { return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); }
+  catch (e) { return null; }
+}
+function saveCachedAuth(){
+  const payload = _decodeJwtPayload(state.assertion);
+  if (!payload || typeof payload.exp !== 'number') return;
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+    assertion: state.assertion, exp: payload.exp, sub: state.sub, email: state.email
+  }));
+}
+function clearCachedAuth(){ localStorage.removeItem(AUTH_STORAGE_KEY); }
+function loadCachedAuth(){
+  let cached;
+  try { cached = JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null'); }
+  catch (e) { return null; }
+  if (!cached || typeof cached.exp !== 'number') return null;
+  if (Math.floor(Date.now() / 1000) >= cached.exp - AUTH_RENEW_SKEW_SECONDS) return null;
+  return cached;
+}
+
+function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(()=>toastEl.classList.remove('show'), 2200); }
+const escape = (s) => String(s==null?'':s).replace(/[&<>"]/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Bounded retry on a non-JSON (echo-page) response — mirrors scripts/call_webapp.py's `call()`
+// and scn/session.py's `_http_post` (5 attempts, exponential backoff 3s/6s/12s/24s). Documented
+// there as a recurring /exec -> script.googleusercontent.com/echo routing quirk (redirect
+// replayed as GET, dropping the POST body) seen intermittently with no deploy in progress, not a
+// one-time post-deploy propagation window — a bare single-shot fetch (this page's prior behavior)
+// surfaced it to the user as a scary error on the first hiccup instead of quietly retrying through
+// it, discovered via gcformat-config-404-static-portal-not-built follow-up.
+const POST_MAX_ATTEMPTS = 5;
+const POST_RETRY_BASE_MS = 3000;
+const _delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function postJson(url, payload, attempt){
+  attempt = attempt || 1;
+  const body = (url === GACTIONSHEET_URL)
+    ? Object.assign({ clientVersion: STATIC_BUILD_VERSION_ }, payload)
+    : payload;
+  return fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body)
+  }).then(r => r.text()).then(text => {
+    try { return JSON.parse(text); }
+    catch (e) {
+      if (attempt < POST_MAX_ATTEMPTS) {
+        return _delay(POST_RETRY_BASE_MS * Math.pow(2, attempt - 1))
+          .then(() => postJson(url, payload, attempt + 1));
+      }
+      throw new Error('Non-JSON response from ' + url + ' after ' + POST_MAX_ATTEMPTS +
+        ' attempts — the deployment may be mid-propagation: ' + text.slice(0, 200));
+    }
+  });
+}
+
+function showLaunch(msg){
+  $('signinView').classList.add('hidden'); $('appView').classList.add('hidden');
+  $('launchMsg').textContent = msg; $('launchView').classList.remove('hidden');
+}
+function showAppShell(subMsg){
+  $('launchView').classList.add('hidden'); $('signinView').classList.add('hidden');
+  $('appView').classList.remove('hidden'); $('whoEmail').textContent = state.email;
+  $('sub').textContent = subMsg || ('Signed in as ' + state.email + ' — loading this document…');
+}
+
+// ---- sign-in (identical flow to index.html/doc.html — reused, not reimplemented) -
+function onGoogleSignIn(credentialResponse){
+  state.idToken = credentialResponse.credential;
+  $('signinError').style.display = 'none';
+  showLaunch('Signing you in…');
+
+  postJson(NUUC_DISPATCH_URL, { action: 'verify_identity', idToken: state.idToken, aud: ASSERTION_AUD })
+    .then(res => {
+      if (!res.verified || !res.assertion) {
+        throw new Error('Google verified your sign-in, but NUUC-Dispatch could not issue an ' +
+          'identity assertion for this portal (' + (res.error || 'not verified') + ').');
+      }
+      state.assertion = res.assertion;
+      state.sub = res.sub; state.email = res.email;
+      saveCachedAuth();
+      showAppShell();
+      return loadContext();
+    })
+    .catch(err => {
+      $('launchView').classList.add('hidden');
+      $('signinView').classList.remove('hidden');
+      $('signinError').style.display = 'block';
+      $('signinError').textContent = err.message || String(err);
+    });
+}
+
+function signOut(){
+  state.idToken = null; state.assertion = null; state.sub = ''; state.email = '';
+  state.tier = 'NONE';
+  clearCachedAuth();
+  $('appView').classList.add('hidden'); $('launchView').classList.add('hidden');
+  $('signinView').classList.remove('hidden');
+  if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect();
+}
+$('signOutBtn').addEventListener('click', signOut);
+
+// ---- context load (gc_format_get_context, gts-atpv.14) ------------------
+function loadContext(){
+  if (!state.docId) return Promise.resolve();
+  setBusy(true);
+  $('loadError').style.display = 'none';
+
+  return postJson(GACTIONSHEET_URL, {
+    action: 'gc_format_get_context', assertion: state.assertion, docId: state.docId
+  })
+    .then(res => {
+      PICKER_ROWS = res.pickerRows || [];
+      PICKER_GROUPS = res.pickerGroups || [];
+      RULE_LABELS = res.ruleLabels || {};
+      state.tier = res.tier || 'NONE';
+      state.docName = res.docName || '';
+      state.docUrl = res.docUrl || '';
+      state.savedOperations = res.savedOperations || [];
+      render();
+    })
+    .catch(err => {
+      $('loadError').style.display = 'block';
+      $('loadError').textContent = 'Could not load this document: ' + (err.message || err);
+    })
+    .finally(() => setBusy(false));
+}
+
+function setBusy(b){ state.busy = b; $('titleSpinner').classList.toggle('hidden', !b); }
+
+function render(){
+  $('sub').innerHTML = state.docName
+    ? ('<a href="' + escape(state.docUrl) + '" target="_blank" rel="noopener">' + escape(state.docName) + '</a>')
+    : 'signed in';
+  $('tierTag').textContent = state.tier === 'EDIT' ? 'EDIT'
+                            : state.tier === 'VIEW' ? 'VIEW — read only' : 'NONE';
+  $('tierTag').className = 'tag ' + state.tier.toLowerCase();
+
+  const canRun = state.tier === 'EDIT';
+  $('noAccessNotice').classList.toggle('hidden', canRun);
+  $('formWrap').classList.toggle('hidden', !canRun);
+  if (!canRun) return;
+
+  const selCount = state.range ? state.range.elements.length : 0;
+  const scoped = PICKER_ROWS.filter(r => r.scopeTag && !r.locked).map(r => r.label);
+  const scopedText = scoped.length ? scoped.join(', ') : 'No row';
+  $('scopeNote').textContent = state.range
+    ? (scopedText + ' will apply to your selection (' + selCount + ' item' + (selCount === 1 ? '' : 's') +
+       ', captured when you opened this page). Everything else always applies to the whole document.')
+    : ('No selection was open when you launched this page — ' + scopedText.toLowerCase() +
+       ' will apply to the whole document. Everything else always does.');
+
+  opsListEl.innerHTML = PICKER_GROUPS.map(g => {
+    const rowsInGroup = PICKER_ROWS.filter(r => r.group === g.id);
+    if (!rowsInGroup.length) return '';
+    return `<div class="grp"><h2>${escape(g.label)}${g.note ? ' <span class="note">— ' + escape(g.note) + '</span>' : ''}</h2>` +
+      rowsInGroup.map(renderRow).join('') + '</div>';
+  }).join('');
+}
+
+function renderRow(row){
+  // A row pre-checks as "applied last run" only when every operation it contributes was
+  // part of the document's last saved selection (a partially-run row is not honestly
+  // "applied"). With no run history, everything starts checked.
+  const appliedLastRun = !!row.operations.length &&
+    row.operations.every(op => state.savedOperations.indexOf(op) !== -1);
+  const checked = row.locked || appliedLastRun || !state.savedOperations.length;
+  const specText = (row.ruleIds || []).map(ruleLabel).join(' · ');
+  let tags = '';
+  if (row.scopeTag) tags += '<span class="scopeTag">' + (state.range ? 'selection' : 'whole doc') + '</span>';
+  if (row.locked) tags += '<span class="scopeTag">always on</span>';
+  if (row.hazard) tags += '<span class="hazardTag' + (row.hazard === 'deletes text' ? ' danger' : '') + '">' + escape(row.hazard) + '</span>';
+  if (appliedLastRun && !row.locked) tags += '<span class="appliedTag">Applied last run</span>';
+  return `
+    <div class="op${row.locked ? ' locked' : ''}">
+      <input type="checkbox" id="row_${row.id}" data-row="${row.id}" ${checked ? 'checked' : ''} ${row.locked ? 'disabled' : ''}>
+      <div class="body">
+        <label for="row_${row.id}">${escape(row.label)}</label>
+        ${row.desc ? '<div class="opdesc">' + escape(row.desc) + '</div>' : ''}
+        ${specText ? '<div class="spec">spec: ' + escape(specText) + '</div>' : ''}
+      </div>
+      <div class="tags">${tags}</div>
+    </div>`;
+}
+
+/**
+ * The request's `operations` are DERIVED (gts-atpv.28 AC2), never picked directly: the union
+ * of every checked row's own `operations`. A locked row (only 'strip' today) contributes
+ * nothing itself — its effect already rides inside 'format' via the rows that declare it.
+ */
+function checkedOperations(){
+  const opSet = {};
+  PICKER_ROWS.forEach(row => {
+    if (row.locked) return;
+    const el = $('row_' + row.id);
+    if (el && el.checked) row.operations.forEach(op => { opSet[op] = true; });
+  });
+  return Object.keys(opSet);
+}
+
+$('allBox').addEventListener('change', (e) => {
+  PICKER_ROWS.forEach(row => { if (row.locked) return; const el = $('row_' + row.id); if (el) el.checked = e.target.checked; });
+});
+$('specBox').addEventListener('change', (e) => {
+  document.body.classList.toggle('showspec', e.target.checked);
+});
+
+// The stage PLAN (grouping/order) is no longer duplicated here (gts-atpv.18; open seam recorded
+// on gts-atpv.17). It is now read from `gc_format_run_stage`'s own response (`stages`/`stage`
+// fields, WebApp.js's _handleGcFormatRunStage/_gcFormatBuildRunStages, GcFormatRules.js — the
+// SAME plan the classic-menu dialog's gcFmtDialogRunStage draws), the same way OPERATIONS above
+// is read from the server instead of hand-copied. This also fixes the AC6 persistence bug this
+// bead exists for: gc_format_document, called once per stage, independently saved THAT stage's
+// operations as the document's whole recorded set, so the last stage silently overwrote every
+// earlier one. gc_format_run_stage passes the caller's WHOLE selection through to _gcFormatExecute's
+// saveOperations parameter, so every stage (redundantly, but correctly) persists the full set.
+function stageRow(stage){
+  return '<li id="stage_' + stage.id + '" style="display:flex;align-items:center;gap:8px;padding:4px 2px">' +
+    '<span class="stageIcon" style="width:16px;text-align:center;color:var(--muted)">·</span>' +
+    '<span>' + escape(stage.label) + '</span></li>';
+}
+function setStageIcon(stage, iconHtml){
+  if (!stage) return;
+  const el = document.querySelector('#stage_' + stage.id + ' .stageIcon');
+  if (el) el.innerHTML = iconHtml;
+}
+
+function runGcFormat(dryRun){
+  const operations = checkedOperations();
+  if (!operations.length) { toast('Choose at least one operation.'); return; }
+
+  let cancelled = false;
+  let stagesRendered = false; // stages/totalStages arrive on stage 0's response, not before
+
+  // One-way transition (per review 2026-09-15): once Run/Preview starts, the checkbox screen is
+  // gone for the rest of this page's life — there is nothing to go back and reselect mid-run, so
+  // this never reverts to formWrap, win or lose.
+  $('formWrap').classList.add('hidden');
+  $('progressView').classList.remove('hidden');
+  $('progressMsg').textContent = (dryRun ? 'Previewing' : 'Running') + ' GC Format…';
+  $('stageList').innerHTML = '';
+  $('resultBox').className = 'result hidden';
+  $('resultBox').innerHTML = '';
+
+  function doCancel(){
+    cancelled = true;
+    window.close();
+  }
+  $('cancelBtn2').removeEventListener('click', doCancel); // idempotent across calls
+  $('cancelBtn2').addEventListener('click', doCancel);
+
+  const merged = { applied: {}, findings: [], changeReport: [], operations: [], resolvedRange: null, staleRange: null };
+
+  function renderMergedSoFar(final){
+    $('resultBox').classList.remove('hidden');
+    $('resultBox').className = 'result ok';
+    const appliedLines = Object.keys(merged.applied).map(k => '<li>rule ' + escape(k) + ': ' + escape(merged.applied[k]) + '</li>').join('');
+    const findingLines = merged.findings.map(f => '<li>' + escape(f.rule) + ': ' + escape(f.message) + '</li>').join('');
+    $('resultBox').innerHTML =
+      '<h2>' + (final ? (dryRun ? 'Preview complete' : 'Done') : 'Building…') +
+      ' — ran: ' + escape(merged.operations.join(', ')) + '</h2>' +
+      (appliedLines ? '<ul>' + appliedLines + '</ul>' : '<p>Nothing applied yet.</p>') +
+      (findingLines ? '<h2>Findings</h2><ul>' + findingLines + '</ul>' : '');
+  }
+
+  function runStage(i){
+    if (cancelled) return Promise.resolve();
+    return postJson(GACTIONSHEET_URL, Object.assign(
+      { action: 'gc_format_run_stage', assertion: state.assertion, docId: state.docId,
+        operations: operations, stageIndex: i, options: { dryRun: !!dryRun } },
+      state.range ? { range: state.range } : {}
+    )).then(res => {
+      if (!res.ok) throw Object.assign(new Error(res.error || 'Unknown error.'), { stages: res.stages, stageIndex: i });
+      const stages = res.stages || [];
+      if (!stagesRendered) {
+        $('stageList').innerHTML = stages.map(stageRow).join('');
+        stagesRendered = true;
+      }
+      const stage  = res.stage || stages[i];
+      const result = res.result || {};
+      if (!result.ok) throw Object.assign(new Error(result.error || 'Unknown error.'), { stages: stages, stageIndex: i });
+      setStageIcon(stage, '✓');
+      Object.keys(result.applied || {}).forEach(k => { merged.applied[k] = result.applied[k]; });
+      merged.findings = merged.findings.concat(result.findings || []);
+      if ((result.changeReport || []).length) merged.changeReport = result.changeReport;
+      merged.operations = merged.operations.concat(result.operations || (stage ? stage.ops : []));
+      merged.resolvedRange = result.resolvedRange; merged.staleRange = result.staleRange;
+      renderMergedSoFar(false);
+
+      const totalStages = res.totalStages || stages.length;
+      if (i + 1 >= totalStages) {
+        $('progressSpinner').classList.add('hidden');
+        $('progressMsg').textContent = dryRun ? 'Preview complete.' : 'Done.';
+        renderMergedSoFar(true);
+        if (!dryRun) state.savedOperations = operations; // mirrors the server's own save (AC6)
+        return Promise.resolve();
+      }
+      setStageIcon(stages[i + 1], '<span class="spinner" style="width:11px;height:11px;border-width:2px"></span>');
+      return runStage(i + 1);
+    }).catch(err => {
+      const stages     = err.stages || [];
+      const failedStage = stages[typeof err.stageIndex === 'number' ? err.stageIndex : -1] || null;
+      setStageIcon(failedStage, '✗');
+      $('progressSpinner').classList.add('hidden');
+      $('progressMsg').textContent = 'Failed at: ' + (failedStage ? failedStage.label : 'stage ' + (err.stageIndex + 1));
+      $('resultBox').classList.remove('hidden');
+      $('resultBox').className = 'result err';
+      $('resultBox').innerHTML = '<h2>Failed — ' + escape(failedStage ? failedStage.label : 'GC Format') + '</h2><p>' + escape(err.message || String(err)) + '</p>' +
+        (merged.operations.length ? '<p>Already applied before the failure: ' + escape(merged.operations.join(', ')) + '.</p>' : '');
+    });
+  }
+
+  runStage(0);
+}
+$('runBtn').addEventListener('click', () => runGcFormat(false));
+$('dryRunBtn').addEventListener('click', () => runGcFormat(true));
+$('cancelBtn').addEventListener('click', () => window.close());
+
+// (gts-atpv.17) The `pagehide` -> postMessage('gcfmt-popup-closed') handshake that used to
+// live here is gone with its only listener: the classic Docs menu no longer opens this page
+// in a popup from a launcher modal, it runs everything in one self-contained dialog inside
+// the document (src/GcFormatDialog.html). This page is now reached only from the
+// universal-action / homepage-card OpenLink surfaces, which have no window to notify.
+
+// ---- resume a cached session (identical convention to index.html/doc.html) -
+// Google's One Tap prompt ("Sign in as ... / Continue") is a browser-chrome-level bubble driven
+// by the g_id_onload markup's mere presence -- it is NOT part of #signinView, so hiding that div
+// (the resume-from-cache path above already does) has no effect on it, and data-auto_select="false"
+// only stops it from *silently completing* sign-in, not from *appearing*. When we've already
+// resumed a still-valid cached session there is nothing for it to do, so cancel it explicitly the
+// moment GSI's library is available -- polled rather than keyed off the script's own onload, since
+// this inline script can run before or after that external <script async defer> finishes loading.
+function _cancelPendingOneTap(){
+  if (window.google && google.accounts && google.accounts.id) {
+    try { google.accounts.id.cancel(); } catch (e) { /* GSI not fully initialized yet */ }
+    return true;
+  }
+  return false;
+}
+
+(function initAuth(){
+  if (!state.docId) {
+    $('signinView').classList.add('hidden');
+    $('noDocView').classList.remove('hidden');
+    return;
+  }
+  const cached = loadCachedAuth();
+  if (!cached) return;
+  state.assertion = cached.assertion; state.sub = cached.sub; state.email = cached.email;
+  showAppShell('Resuming your session — signed in as ' + cached.email + '…');
+  loadContext();
+
+  if (!_cancelPendingOneTap()) {
+    let tries = 0;
+    const iv = setInterval(() => { if (_cancelPendingOneTap() || ++tries > 30) clearInterval(iv); }, 100);
+  }
+})();
+</script>
+</body>
+</html>

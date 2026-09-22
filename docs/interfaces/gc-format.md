@@ -47,20 +47,23 @@ is the whole fix).
 | 4 — Headings bold | `UpdateNamedStyleRequest` on `HEADING_1..HEADING_4`: `textStyle.bold=true`. One request per style; Docs API has no separate "linked character style" the way Word does (rule 4's `HeadingNChar` fix is OOXML-only — not needed here) | ENFORCED |
 | 4a — Heading color black (house style) | Same `UpdateNamedStyleRequest`: `textStyle.foregroundColor={color:{rgbColor:{red:0,green:0,blue:0}}}`. No theme attribute exists to strip (see note above) | ENFORCED |
 | 4b — Headings centered (house style) | Same `UpdateNamedStyleRequest`: `paragraphStyle.alignment='CENTER'` | ENFORCED |
+| 4c — Headings never indented (house style, 2026-09-22) | Named-style definition: `UpdateNamedStyleRequest` on `HEADING_1..4`: `paragraphStyle.indentStart=0`, `paragraphStyle.indentFirstLine=0`. Per-element convergence walk (§8) also resets a direct per-paragraph indent override on a heading paragraph to the same 0 values; `NORMAL_TEXT` is untouched by this rule at either level | ENFORCED |
 | 5 — Body 12pt Times New Roman | `UpdateNamedStyleRequest` on `NORMAL_TEXT`: `textStyle.fontSize={magnitude:12,unit:'PT'}`, `textStyle.weightedFontFamily={fontFamily:'Times New Roman',weight:400}`. Direct run overrides are corrected by the per-element convergence walk, not a strip pass — see §8 | ENFORCED |
 | 6 — Titles 13–14pt TNR (→ Heading 3/4) | App logic: classify paragraph text against the same Policy/Procedure textual patterns `classify.py` uses (ported 1:1, regex is language-agnostic), falling back to direct-size matching (`textStyle.fontSize` on existing runs). Matched paragraphs get `UpdateParagraphStyleRequest{range, paragraphStyle:{namedStyleType:'HEADING_3'\|'HEADING_4'}, fields:'namedStyleType'}`. Size/appearance itself comes from rule 6a's named-style definition once reclassified | ENFORCED |
 | 6a — Heading 1/2 sizing (house style) | `UpdateNamedStyleRequest` on `HEADING_1`/`HEADING_2`: `fontSize` 16pt/15pt | ENFORCED |
 | 6b — Pattern outranks size | Pure app logic (classification order) — no API concern | ENFORCED |
-| 7 — Single-spaced within paragraph | `UpdateNamedStyleRequest` on `NORMAL_TEXT` + each `HEADING_*`: `paragraphStyle.lineSpacing=100` (Docs API expresses spacing as % of normal, not twips) | ENFORCED |
-| 8 — Double-spaced between paragraphs | Same requests: `paragraphStyle.spaceAbove`/`spaceBelow` per style — values are per-style, not a fixed constant across all styles; see §8 | ENFORCED |
+| 6c — List content never classified (house style, 2026-09-21) | `_gcFormatApplyClassification` (`src/GcFormatRules.js`) skips any element carrying `paragraph.bullet` before running the pattern/size check — a list item's rendered number/bullet is Docs metadata, not paragraph text, so it must never turn into a heading. Mirrors `gcformat_spec/classify.py`'s `_is_list_item` guard (checks for a `<w:numPr>` inside `<w:pPr>`) | ENFORCED |
+| 7 — Line spacing within paragraph (1.15, revised 2026-09-22) | `UpdateNamedStyleRequest` on `NORMAL_TEXT` + each `HEADING_*`: `paragraphStyle.lineSpacing=115` (Docs API expresses spacing as % of single, not twips; 115 = Docs' own "1.15" preset). Named-style-definition level only — no per-element strip for a direct `lineSpacing` override | ENFORCED |
+| 8 — Spacing between paragraphs (explicit per-style values, revised 2026-09-22) | Same requests: `paragraphStyle.spaceAbove`/`spaceBelow` per style, fixed literals not a formula — see §8 | ENFORCED |
 | 8a — Bold lead-in (house style) | App logic (port `classify.py`'s lead-in regex verbatim) + `UpdateTextStyleRequest{range: <lead-in span>, textStyle:{bold:true}, fields:'bold'}` per matched paragraph | ENFORCED |
-| 8b — Numbered-list spacing (house style) | Per paragraph: read `paragraph.bullet.listId` (Docs API's `Bullet.listId` is the direct analogue of OOXML `w:numId` — adjacency-equality is "same list", exactly like the spec's numId rule). Distinguish numbered vs. bulleted via `document.lists[listId].listProperties.nestingLevels[level].glyphType` (`DECIMAL`/`ORDERED`/etc. vs. bullet glyphs). All-but-last item of a run: `UpdateParagraphStyleRequest{spaceBelow:{magnitude:0,unit:'PT'}}` | ENFORCED |
+| 8b — Numbered-list spacing (house style) | Per paragraph: read `paragraph.bullet.listId` (Docs API's `Bullet.listId` is the direct analogue of OOXML `w:numId` — adjacency-equality is "same list", exactly like the spec's numId rule). Distinguish numbered vs. bulleted via `document.lists[listId].listProperties.nestingLevels[level].glyphType` (`DECIMAL`/`ORDERED`/etc. vs. bullet glyphs). Every item: `UpdateParagraphStyleRequest{spaceAbove:{magnitude:0,unit:'PT'}}`. All-but-last item of a run also gets `spaceBelow:{magnitude:0,unit:'PT'}`; the last item gets `spaceBelow:{magnitude:12,unit:'PT'}` instead (rule 8's "single line of space", widened from spaceBelow-only 2026-09-21) | ENFORCED |
 | 9 — Footer pagination from page 2 | `UpdateDocumentStyleRequest{useFirstPageHeaderFooter:true}` toggles page-1-distinct footer **only when a footer already exists** (`defaultFooterId` set, first page left without a page-number field, or `firstPageFooterId` present and empty). Docs API v1 exposes no request to *create* a page-number field (`CreateFooterRequest` creates an empty footer; no `InsertPageNumberRequest`-class call exists in the 48-member `Request` union). Mirrors the Python side's own degrade-to-report — this project never fabricates the split | ENFORCED when footer/page-number field pre-exists; REPORT-ONLY otherwise (identical shape to spec) |
 | 10 — Bibliography alphabetized | Report-only, never mutated (per spec). App logic: scan only the bibliography section — paragraphs between a heading whose text is exactly "Bibliography" (case-insensitive) and the next heading — within the body after front matter; same sort key (text before first comma, else full text). No such heading ⇒ no findings | REPORT-ONLY |
 | 11 — Footnotes not used | Report-only. Docs API `Paragraph.elements[]` includes a `footnoteReference` `ParagraphElement` kind; count occurrences in body (front matter excluded) | REPORT-ONLY |
 | 11a — Broken internal links (house style) | Report-only. A body hyperlink run's `textStyle.link.bookmarkId` (or `.headingId`) with no matching entry in `document.namedRanges`/heading id set is flagged, including the run's visible text. **Not yet empirically probed against Docs API's actual bookmark/TOC-cache behavior** — carries the same TOC-cache exclusion caveat the spec names for OOXML; the `[TST]` bead for this AC must verify the exclusion empirically before hardening (Slice-phase candidate) | REPORT-ONLY, mechanism unverified in detail |
+| Tables (structural, house style) | Tables are allowed in the source document; text inside a table cell is out of scope for every rule, in both implementations, by construction rather than an explicit check. Python: `doc.paragraphs` never yields table-cell paragraphs. GAS: `_gcFormatPickElements` only descends into `element.table.tableRows[].tableCells[]` when `options.descendTables` is passed `true` (default `false`; no call site passes it) — otherwise a table is seen only as its opaque top-level container element and skipped, same as `!element.paragraph` short-circuits every rule's per-element loop | ENFORCED (by omission) |
 | Front matter exclusion (structural) | Docs API represents a table of contents as a distinct `tableOfContents` structural element in `body.content[]` — cleaner than OOXML's fldChar hunt. Front-matter end = end index of that structural element, if present | ENFORCED |
-| Direct-formatting strip scope | **SUPERSEDED by §8 (gts-atpv.20, decided 2026-09-17).** No strip pass: a per-element convergence walk asserts only `fontSize`/`weightedFontFamily`/`bold`/`foregroundColor` (text) and `alignment`/`spaceAbove`/`spaceBelow` (paragraph) against each element's resolved named style, and only when the current value differs. Runs whose `textStyle.link` is set are still excluded from the walk (hyperlink appearance preserved). Everything never named (italic, underline, superscript, shading, border, etc.) is structurally untouched — see §8 | ENFORCED (gts-atpv.22/.24 to implement) |
+| Direct-formatting strip scope | **SUPERSEDED by §8 (gts-atpv.20, decided 2026-09-17).** No strip pass: a per-element convergence walk asserts only `fontSize`/`weightedFontFamily`/`bold` (text) and `alignment`/`spaceAbove`/`spaceBelow` (paragraph) against each element's resolved named style, and only when the current value differs. `foregroundColor` is deliberately NOT asserted here (owner decision 2026-09-21, gts-atpv.49) — manually-applied color is editorial review markup the Doc Format Status tab surfaces, not direct formatting to normalize away; only the heading *style definition's* color (rule 4a) is forced. Runs whose `textStyle.link` is set are still excluded from the walk (hyperlink appearance preserved). Everything never named (italic, underline, superscript, shading, border, etc.) is structurally untouched — see §8 | ENFORCED (gts-atpv.22/.24 to implement) |
 | Tracked-change equivalent (`w:ins`/`w:del`) | Docs API's suggestion model (`suggestedTextStyleChanges`/`suggestedInsertionIds`/`suggestedDeletionIds` on each run, plus `AcceptSuggestionRequest`/`RejectSuggestionRequest`/`DeleteSuggestionRequest`) is structurally different from OOXML's `w:ins`/`w:del` — a suggested deletion in Docs still has its text present in the body (marked, not removed) instead of OOXML's separate `w:del` container. The spec's "strip governs `w:ins`, never touches `w:del`" rule has no 1:1 mapping | ENFORCED-WITH-CAVEAT — needs its own design pass in the `[IMP]` bead, not a direct port |
 | Blank-paragraph cleanup | `DeleteContentRangeRequest` when a paragraph has no visible text and none of: bookmark, inline object/positioned object, section break, TOC/field marker, and does not terminate its enclosing section. **Section-terminal guard (gts-atpv.31):** Docs API forbids `deleteContentRange` from removing the paragraph that terminates a section — the body's own final paragraph, or the last paragraph immediately before a mid-document `sectionBreak` element. A candidate matching either case is excluded from the delete batch and instead surfaced as a `{rule:'cleanup', message, locator:{paragraphIndex}}` finding (never silently dropped from the count) — this exclusion is permanent/structural, not expected to converge to zero on a later run, unlike other cleanup candidates. **Open seam:** Docs API comments are Drive-API-anchored, not inline body markers the way OOXML `commentRangeStart`/`End` are — there is no in-body signal to check for "paragraph holds a comment anchor" the way the OOXML guard does. A paragraph with only a comment anchor and no visible text can be deleted, silently orphaning the comment. Recorded as a `bd remember` entry (this project has no ROADMAP.md §Funnel — bd is the funnel equivalent here), not silently dropped | ENFORCED-WITH-CAVEAT — open seam, see below |
 | Idempotency | Re-running the whole transform must produce no further batchUpdate diff on a second pass. Achievable the same way as OOXML (reset-then-reapply is deterministic), but "byte-identical" isn't a meaningful Docs-API concept — the practical idempotency check is "second run's per-rule applied counts are all zero except the ones the spec already documents as re-deriving every time (lead-ins)" | ENFORCED, verification method differs from OOXML |
@@ -422,8 +425,9 @@ positive-specification model, applied at two levels:
    descending into table cells and TOC entries once gts-atpv.23 lands — and for each element,
    resolve which named style currently applies to it (`paragraph.paragraphStyle.namedStyleType`,
    defaulting to `NORMAL_TEXT`), then assert only `fontSize`/`weightedFontFamily`/`bold`/
-   `foregroundColor` (run) and `alignment`/`spaceAbove`/`spaceBelow` (paragraph) to match what that
-   named style calls for — and only where the element's current value differs. No separate strip
+   `foregroundColor` (run) and `alignment`/`spaceAbove`/`spaceBelow`/`indentStart`/`indentFirstLine`
+   (paragraph, the last two heading-only per rule 4c added 2026-09-22) to match what that named
+   style calls for — and only where the element's current value differs. No separate strip
    step exists; a property is only ever set to a specific value, never cleared to "inherit."
 
 **PRESERVE register: eliminated, not just inverted.** gts-atpv.24 was scoped as "invert strip to
@@ -439,16 +443,32 @@ bead's open question 2: container descent has no PRESERVE-safety interaction to 
 nothing the walk touches is location-sensitive — the same fixed property list is asserted whether
 the paragraph is reached top-level or via a table cell.)
 
-**Rules 7/8 spacing values — per-style, not a fixed constant.** Today's implementation applies
-`spaceBelow=12pt` uniformly to `NORMAL_TEXT` and all four heading levels
-(src/GcFormatRules.js:545,577). Decided: spacing scales with the applicable style's own font size —
-**half a line above, one full line below**, computed from that style's own point size (e.g. a
-16pt `HEADING_1` gets a different spaceAbove/spaceBelow than 12pt `NORMAL_TEXT`), rather than one
-constant shared by every style. Exact per-style point values are an implementation detail of
-gts-atpv.22, not frozen here — they get tuned once the data structure describing each named
-style's desired properties exists and can be checked against a real document at the slice review
-gate (gts-atpv.11). What's frozen is the *rule*: spaceAbove = ½ line height, spaceBelow = 1 line
-height, both relative to the owning style's own font size, not a shared literal.
+**Rules 7/8 spacing values — per-style explicit literals, not a formula.** `spaceAbove`/`spaceBelow`
+(rule 8) and `lineSpacing` (rule 7) are each fixed per style, not derived from font size.
+
+> **Revised 2026-09-22 (owner decision — second and final revision of this section; supersedes
+> BOTH the original gts-atpv.20 half-above/one-full-below split AND this same session's
+> intermediate symmetric-half-line-height formula):** the font-size-derived formula was tried and
+> replaced with explicit per-style literals, tuned by eye against a real document rather than
+> computed:
+>
+> | Style | spaceAbove | spaceBelow |
+> |---|---|---|
+> | Normal | 12pt | 7pt |
+> | Heading 1 | 20pt | 6pt |
+> | Heading 2 | 18pt | 6pt |
+> | Heading 3 | 16pt | 4pt |
+> | Heading 4 | 14pt | 4pt |
+>
+> Rule 7's `lineSpacing` also changed in the same pass: **115** (Docs' "1.15" preset), not **100**
+> (single) — on `Normal` and every heading, named-style-definition level only (no per-element
+> strip for a direct `lineSpacing` override; see the rule 7 table row above).
+>
+> Implemented in `_GC_FMT_SPACING_PT`/`_gcFmtStyleSpec` (`src/GcFormatRules.js`); rule 8b's
+> last-numbered-list-item spacing reads its "standard after-spacing" value from this same function
+> (`_gcFmtStyleSpec('NORMAL_TEXT').spaceBelowPt`, 7pt) instead of a separately-hardcoded literal, so
+> the two can't drift apart. Source of truth for the rule text itself is
+> `knowledge-base/references/gc-formatting-spec.md` rules 7/8, updated in the same session.
 
 **Why diff-then-apply over force-every-time**, for both levels above: forcing a value on every
 call — even when it already matches — produces a live `batchUpdate` write (and Docs revision-history

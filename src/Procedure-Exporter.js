@@ -154,7 +154,7 @@ function _exportDocumentAndGetCard_(options) {
     const result = exportDocument_(options);
     return _buildDocumentExportResultCard_(result.jsonFile, result.pdfFile);
   } catch (err) {
-    GasLogger.log('document_export.error', { msg: err.message, stack: err.stack || '' });
+    GasLogger.logError('document_export.error', err, { stack: err.stack || '' });
     GasLogger.flush();
     return _buildDocumentExportErrorCard_(err.message);
   }
@@ -390,7 +390,7 @@ function runExportForDialog(docId, exportPdf) { // eslint-disable-line no-unused
     // Logging's error-reporting entry with no way to tell which document
     // Docs.Documents.get() was actually called with — log it explicitly so
     // a repro is diagnosable from clasp logs alone.
-    GasLogger.log('export.dialog.error', { docId: docId, msg: err.message, exportPdf: exportPdf });
+    GasLogger.logError('export.dialog.error', err, { docId: docId, exportPdf: exportPdf });
     // google.script.run's withFailureHandler receives an Error built from
     // this message — rethrow rather than swallow so the dialog's failure
     // path (not just the polled status) sees it even if a poll is missed.

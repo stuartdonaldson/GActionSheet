@@ -186,6 +186,20 @@ def _current_style(p_el) -> str | None:
     return pstyle.get(wtag("val"))
 
 
+def _is_list_item(p_el) -> bool:
+    """True when `p_el` carries a `<w:numPr>` (list membership -- numbered or
+    bulleted, both: a list item's rendered text is never a structural
+    "title" in GC 02-01's sense, list numbering/bullets are metadata, not
+    part of the paragraph's own text). Owner decision, 2026-09-21: rule 6/6b
+    classification must never act on list content, else a coincidental
+    "<Authority> Policy ##:"/"<Authority> Procedure ##-##" text match inside
+    a numbered list turns a list item into a Heading 3/4."""
+    ppr = p_el.find(wtag("pPr"))
+    if ppr is None:
+        return False
+    return ppr.find(wtag("numPr")) is not None
+
+
 def _set_style(p_el, style_id: str) -> None:
     ppr = p_el.find(wtag("pPr"))
     if ppr is None:
@@ -302,6 +316,8 @@ def _make_classify_only(reclassified: list[dict] | None):
         current_style = _current_style(p_el)
         if current_style in EXCLUDED_STYLES:
             return False  # already Heading1/2 -- D3 does not reclassify an existing heading
+        if _is_list_item(p_el):
+            return False  # owner decision 2026-09-21: list content is never classified
 
         pairs = _collect_runs_with_parent(p_el)
         runs = [r for _, r in pairs]

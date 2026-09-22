@@ -1,7 +1,8 @@
-"""Numbered-list spacing (owner decision 2026-09-11, not in GC 02-01): no
-after-spacing between consecutive items of the same numbered list; standard
-paragraph after-spacing (rule 8, styles.BETWEEN_PARAGRAPH_TWIPS) on the last
-item of a list, same as any other paragraph followed by the next one.
+"""Numbered-list spacing (owner decision 2026-09-11, widened 2026-09-21; not in
+GC 02-01): no space before OR after any item of a numbered list, except the
+last item of a list still gets zero before but standard after-spacing (rule
+8, styles.BETWEEN_PARAGRAPH_TWIPS -- "a single line of space") before the
+next paragraph.
 
 Concise current-state spec: knowledge-base/references/gc-formatting-spec.md
 
@@ -45,11 +46,15 @@ from nuuts_docx.ooxml import for_each_element, wtag
 # mutation cannot drift apart.
 
 
-def _set_spacing_after(ppr, after: str) -> None:
+def _set_spacing(ppr, after: str) -> None:
+    """Zero `before` always (no space above any list item); `after` per
+    caller (0 between consecutive items of the same list, standard
+    after-spacing on a list's last item)."""
     spacing = ppr.find(wtag("spacing"))
     if spacing is None:
         spacing = ppr.makeelement(wtag("spacing"), {})
         ppr.insert(0, spacing)
+    spacing.set(wtag("before"), "0")
     spacing.set(wtag("after"), after)
     spacing.set(wtag("line"), LINE_SPACING["line"])
     spacing.set(wtag("lineRule"), LINE_SPACING["lineRule"])
@@ -74,7 +79,7 @@ def _make_mutator(num_ids: list[str | None]):
         if ppr is None:
             ppr = p_el.makeelement(wtag("pPr"), {})
             p_el.insert(0, ppr)
-        _set_spacing_after(ppr, "0" if next_is_same_list else BETWEEN_PARAGRAPH_TWIPS)
+        _set_spacing(ppr, "0" if next_is_same_list else BETWEEN_PARAGRAPH_TWIPS)
         return True
 
     return _mutate

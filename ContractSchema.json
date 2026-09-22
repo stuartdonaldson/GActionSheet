@@ -122,19 +122,28 @@
       "set_test_token",
       "set_axiom_config",
       "set_export_config",
+      "set_webapp_url",
       "upsert_action_rows",
       "sync_action_rows",
       "sync_document",
       "insert_tracker_table",
+      "gc_format_document",
+      "gc_format_get_saved_operations",
+      "gc_format_get_dialog_context",
+      "gc_format_run_stage",
       "verify_action_rows",
       "mark_doc_not_found",
       "delete_action_row",
       "patch_action_status",
       "list_importable_actions",
       "forward_action_rows",
-      "run_fixture"
+      "get_test_config",
+      "axiom_probe",
+      "flush_access_cache",
+      "bootstrap"
     ],
     "testRouteNames": [
+      "run_fixture",
       "edit_action_row",
       "find_sheet_actions",
       "dump_doc_paragraphs",
@@ -142,7 +151,18 @@
       "read_team_actions",
       "verify_chip_integrity",
       "import_selected_for_test",
-      "forward_action_rows_test"
+      "forward_action_rows_test",
+      "export_document_json",
+      "run_export_for_dialog_test",
+      "get_export_progress_for_dialog_test",
+      "seed_doc_content",
+      "rename_doc_for_test",
+      "dump_export_index_for_test",
+      "create_doc_comment",
+      "append_doc_paragraph",
+      "verify_logerror_redaction",
+      "import_fixture_docx",
+      "clone_fixture_doc"
     ],
     "messages": {
       "sync_action_rows": {
@@ -186,6 +206,65 @@
           "result"
         ],
         "completionSignal": "synchronous response; GasLogger 'tracker.insert.complete' or 'tracker.skip'"
+      },
+      "gc_format_document": {
+        "request": [
+          "action",
+          "secret",
+          "docId",
+          "range",
+          "options"
+        ],
+        "response": [
+          "ok",
+          "docId",
+          "applied",
+          "findings",
+          "changeReport",
+          "resolvedRange",
+          "staleRange",
+          "version"
+        ],
+        "completionSignal": "synchronous response; GasLogger 'gcformat.complete'"
+      },
+      "gc_format_get_dialog_context": {
+        "request": [
+          "action",
+          "secret",
+          "docId"
+        ],
+        "response": [
+          "ok",
+          "docId",
+          "operations",
+          "pickerRows",
+          "pickerGroups",
+          "savedOperations",
+          "ruleLabels",
+          "version"
+        ],
+        "completionSignal": "synchronous response (read-only; mutates nothing)"
+      },
+      "gc_format_run_stage": {
+        "request": [
+          "action",
+          "secret",
+          "docId",
+          "operations",
+          "stageIndex",
+          "range",
+          "options"
+        ],
+        "response": [
+          "ok",
+          "docId",
+          "stageIndex",
+          "totalStages",
+          "stages",
+          "stage",
+          "result"
+        ],
+        "completionSignal": "synchronous response; GasLogger 'gcformat.stage' + 'gcformat.complete'"
       },
       "edit_action_row": {
         "request": [

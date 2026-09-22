@@ -12,18 +12,21 @@ classify.apply_leadin adds would itself be stripped by this module).
 
 D5: the strip is property-scoped, not blanket. It removes exactly the
 properties word/styles.xml's Normal/Heading3/Heading4 definitions (D4) now
-own: font family (w:rFonts), size (w:sz/w:szCs), bold (w:b/w:bCs), color
-(w:color) at the run level, and alignment (w:jc) / paragraph spacing
-(w:spacing) at the paragraph level. Anything not named here is left alone
-by construction (no exclusion list to keep in sync) -- notably w:i/w:iCs
-(italic) and w:vertAlign (super/subscript), which AC9 requires to survive.
+own: font family (w:rFonts), size (w:sz/w:szCs), bold (w:b/w:bCs) at the run
+level, and alignment (w:jc) / paragraph spacing (w:spacing) at the paragraph
+level. Anything not named here is left alone by construction (no exclusion
+list to keep in sync) -- notably w:i/w:iCs (italic) and w:vertAlign
+(super/subscript), which AC9 requires to survive, and (as of 2026-09-21,
+gts-atpv.49) w:color: manually-applied color is an editorial review
+convention, not direct formatting the styles have taken ownership of --
+see gcformat_spec/strip.py's module docstring.
 
 Hyperlink exemption: gc-style-test.docx's <w:hyperlink> runs carry no
 w:rStyle="Hyperlink" character style -- Google Docs' export represents
 hyperlink appearance as direct w:color/w:u (and, for internal TOC anchors,
 direct w:rFonts/w:color) on runs nested inside <w:hyperlink>. A blanket
-strip would delete that and break AC9 ("hyperlink ... styling present in
-the source survive"). This module therefore never recurses into
+strip of w:rFonts would delete that and break AC9 ("hyperlink ... styling
+present in the source survive"). This module therefore never recurses into
 <w:hyperlink> children -- any run inside one is left completely untouched.
 
 Tracked-change insertions: <w:ins>'s runs ARE strip-governed the same as

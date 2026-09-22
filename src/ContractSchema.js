@@ -138,24 +138,57 @@ var CONTRACT_SCHEMA = Object.freeze({
       'set_test_token',
       'set_axiom_config',
       'set_export_config',
+      'set_webapp_url', // gts-g4ax: WEBAPP_SECRET-gated deploy-time config setter
       'upsert_action_rows',
       'sync_action_rows',
       'sync_document',
       'insert_tracker_table',
+      'gc_format_document', // gts-atpv.2: GC formatting enforcement (docs/interfaces/gc-format.md)
+      // gts-atpv.14/.17 — the two WEBAPP_SECRET-gated reads/runs backing the add-on's own
+      // surfaces. Reachable only over the add-on→WebApp proxy (ADR-0030's trust level),
+      // never from a browser: 'get_saved_operations' backs "Re-apply (GC)", and the other
+      // two back the classic Docs menu's self-contained modal dialog.
+      'gc_format_get_saved_operations',
+      'gc_format_get_dialog_context',
+      'gc_format_run_stage',
       'verify_action_rows',
       'mark_doc_not_found',
       'delete_action_row',
       'patch_action_status',
       'list_importable_actions',
       'forward_action_rows',
-      'run_fixture'
+      // gts-avan (review-260910.md stage route-table): reconciled against
+      // WEBAPP_ROUTE_TABLE (WebApp.js) -- these four were already WEBAPP_SECRET-gated
+      // production/deploy routes with NO contract entry at all, a real pre-existing
+      // gap this stage's conformance test surfaced (not something this stage's own
+      // changes introduced).
+      'get_test_config',   // deployment health-check readback
+      'axiom_probe',        // test-support Axiom-ingest sentinel probe
+      'flush_access_cache', // admin cache-bust for the access-resolution cache
+      'bootstrap'            // test-only script-properties bootstrap
     ]),
 
     // Routes that run in the WebApp but exist to support the ATDD harness — they
     // operate on production data/behaviour yet have no production caller. Kept out
     // of routeNames so production route enumeration stays clean. Gated to the test
     // token. Pre-code contract for gts-5vwu.2; implemented by .9.
+    //
+    // gts-8v8w (review-260910.md stage route-table): reconciled this list against
+    // WEBAPP_ROUTE_TABLE (WebApp.js) -- the two must not silently diverge (F1's
+    // root cause was exactly this: a declared contract the dispatcher didn't
+    // implement, with nothing comparing them; see gts-avan's conformance test).
+    // 'run_fixture' moved here from routeNames above: it is testToken-only in the
+    // dispatcher, not WEBAPP_SECRET-gated -- routeNames' "production route" framing
+    // never fit it. Ten more testToken-gated test-support routes were missing from
+    // this list entirely (never contract-documented at all): export_document_json,
+    // run_export_for_dialog_test, get_export_progress_for_dialog_test,
+    // seed_doc_content, rename_doc_for_test, dump_export_index_for_test,
+    // create_doc_comment, append_doc_paragraph, verify_logerror_redaction. All
+    // added below with the same doc-truth reconciliation.
     testRouteNames: Object.freeze([
+      'run_fixture',              // gts-8v8w: testToken-only in the dispatcher --
+                                   // moved from routeNames above, which never fit
+                                   // its actual gate
       'edit_action_row',          // the §16.9 `edit_sheet` act
       'find_sheet_actions',       // the §16.9 `find_sheet_actions` read query
       'dump_doc_paragraphs',      // read-only Docs structural dump for paragraph-
@@ -171,12 +204,32 @@ var CONTRACT_SCHEMA = Object.freeze({
       'import_selected_for_test', // gts-8qe5: interactive-test-entry-point for
                                    // AC-2/AC-3 (Import tab CHECK_BOX selection cannot be
                                    // driven via Playwright — EPIC gts-pw5x)
-      'forward_action_rows_test'  // gts-apcu: drives _handleForwardActionRows'
+      'forward_action_rows_test', // gts-apcu: drives _handleForwardActionRows'
                                    // core loop directly with an explicit forwards[]
                                    // payload, bypassing _listImportableActionsData's
                                    // resolved/Forwarded filter — the only way to reach
                                    // the seen[]/isResolved(entry.status) duplicate-
                                    // forward guard (UC-E AC4) from a test
+      // gts-8v8w additions (2026-09-10) -- previously undocumented testToken-gated
+      // test-support routes, found while enumerating WebApp.js's full dispatch table:
+      'export_document_json',              // writes an export JSON file for a test doc
+      'run_export_for_dialog_test',        // drives the export-dialog flow for a test
+      'get_export_progress_for_dialog_test', // read-only poll of the above
+      'seed_doc_content',                  // writes literal content into a test doc's body
+      'rename_doc_for_test',               // renames a test doc via the Drive API
+      'dump_export_index_for_test',        // read-only dump of the export index
+      'create_doc_comment',                // writes a Drive comment onto a test doc
+      'append_doc_paragraph',              // appends a paragraph to a test doc's body
+      'verify_logerror_redaction',         // gts-ywbm: drives GasLogger.logError() with a
+                                            // synthetic exception and returns a marker;
+                                            // no domain state written
+      'import_fixture_docx',                // gts-atpv.41: converts a committed .docx fixture
+                                            // into a native Google Doc for test setup, no
+                                            // human upload/convert step
+      'clone_fixture_doc'                   // gts-atpv.36: same upload-and-convert as
+                                            // import_fixture_docx, but no name-matched trash
+                                            // sweep -- every call produces a distinct clone
+                                            // for run isolation (ScenarioSession.from_fixture_doc)
     ]),
 
     // Per-route request/response shapes + completion signals. Field names that
@@ -263,6 +316,53 @@ var CONTRACT_SCHEMA = Object.freeze({
         request:  Object.freeze(['action', 'secret', 'docId']),
         response: Object.freeze(['ok', 'docId', 'result']),
         completionSignal: "synchronous response; GasLogger 'tracker.insert.complete' or 'tracker.skip'"
+      }),
+
+      // gc_format_document — WEBAPP_SECRET-gated GC formatting enforcement
+      // (frozen contract docs/interfaces/gc-format.md §2). `range` is the §3
+      // ordinal+offset selection descriptor; ABSENT means "whole body, front
+      // matter excluded". `options` is {dryRun}. Full rule set now wired
+      // (gts-atpv.3/.5/.7/.9): `applied` carries one entry per enforced rule
+      // (or structural pass — 'strip'/'8a'/'8b'/'cleanup'), `findings` carries
+      // Tier C rule 9/10/11/11a records, `changeReport` carries every
+      // property gts-atpv.7's strip actually removed (OD1 visibility,
+      // gts-atpv.9), and `resolvedRange` echoes the paragraphs the descriptor
+      // resolved to (the ordinal-agreement seam, contract §7).
+      //   Completion signal: GasLogger 'gcformat.complete' {docId, applied, findingCount}.
+      gc_format_document: Object.freeze({
+        request:  Object.freeze(['action', 'secret', 'docId', 'range', 'options']),
+        response: Object.freeze(['ok', 'docId', 'applied', 'findings', 'changeReport', 'resolvedRange', 'staleRange', 'version']),
+        completionSignal: "synchronous response; GasLogger 'gcformat.complete'"
+      }),
+
+      // gc_format_get_dialog_context — WEBAPP_SECRET-gated read backing the classic Docs
+      // menu's self-contained GC Format dialog (gts-atpv.17, src/GcFormatDialog.html via
+      // GcFormat.js's gcFmtDialogGetContext). `operations` is the full server catalog
+      // [{id,label,desc,rangeScoped}] — served rather than hardcoded specifically so a new
+      // formatting operation costs no add-on-bound edit and therefore no Marketplace
+      // Application Configuration bump (ADR-0032). `pickerRows`/`pickerGroups` (gts-atpv.28)
+      // are the outcome-grouped checkbox catalog the dialog actually renders; `ruleLabels`
+      // backs both the per-rule progress list and each row's "show spec wording" text.
+      // `savedOperations` pre-checks what the document was last formatted with.
+      gc_format_get_dialog_context: Object.freeze({
+        request:  Object.freeze(['action', 'secret', 'docId']),
+        response: Object.freeze(['ok', 'docId', 'operations', 'pickerRows', 'pickerGroups', 'savedOperations', 'ruleLabels', 'version']),
+        completionSignal: 'synchronous response (read-only; mutates nothing)'
+      }),
+
+      // gc_format_run_stage — WEBAPP_SECRET-gated, one stage of a multi-operation run
+      // (gts-atpv.17). The caller passes the whole `operations` selection plus a
+      // `stageIndex`; the STAGE PLAN is computed server-side (_gcFormatBuildRunStages) and
+      // returned as `stages`/`totalStages`, so the add-on-bound dialog never carries the
+      // ordering constraints (structure before format; format+report inseparable). Delegates
+      // to the same _gcFormatExecute core gc_format_document runs — `result` is that route's
+      // response body verbatim, and its own ok:false is a FAILED STAGE, distinct from this
+      // envelope's ok:false (a malformed request).
+      //   Completion signal: GasLogger 'gcformat.stage' then 'gcformat.complete', per stage.
+      gc_format_run_stage: Object.freeze({
+        request:  Object.freeze(['action', 'secret', 'docId', 'operations', 'stageIndex', 'range', 'options']),
+        response: Object.freeze(['ok', 'docId', 'stageIndex', 'totalStages', 'stages', 'stage', 'result']),
+        completionSignal: "synchronous response; GasLogger 'gcformat.stage' + 'gcformat.complete'"
       }),
 
       // edit_action_row — simulate a user editing one ActionSheet field over the API.

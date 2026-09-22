@@ -42,6 +42,7 @@ from docx.shared import Pt, Twips
 from gcformat_spec import classify, geometry, styles
 from gcformat_spec import report as report_mod
 from gcformat_spec.frontmatter import front_matter_end
+from nuuts_docx.ooxml import for_each_element, wtag
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,15 @@ def front_matter_paragraph_count(doc: docx.document.Document) -> int:
     <w:sdt> (the TOC's structured document tag wrapper) -- lifted from
     tests/test_format_document.py's _front_matter_paragraph_count. See that
     function's original docstring (git history) for why this is counted by
-    index rather than tracked by element identity."""
+    index rather than tracked by element identity.
+
+    gts-atpv.40: a document with no <w:sdt> at all has no TOC, and per
+    gc-formatting-spec.md a document with no TOC field has no front matter to
+    exclude -- mirroring front_matter_end's own 0-if-no-TOC behavior. Without
+    this guard every paragraph in a TOC-less document silently counted as
+    front matter, and check_no_stray_direct_formatting's default slice
+    (doc.paragraphs[front_matter_count:]) then scanned nothing, so AC8 never
+    fired on any TOC-less document."""
     count = 0
     seen_sdt = False
     for child in doc.element.body:
@@ -70,7 +79,7 @@ def front_matter_paragraph_count(doc: docx.document.Document) -> int:
             continue
         if local_tag == "p" and not seen_sdt:
             count += 1
-    return count
+    return count if seen_sdt else 0
 
 
 def heading_blocks(document_xml: str, style_id: str) -> list[str]:
@@ -129,20 +138,27 @@ _STYLE_DEFINITIONS = (
 
 def check_margins(doc: docx.document.Document) -> list[Violation]:
     """Rule 2 -- margins exactly 1"/1"/0.75"/0.75" (geometry.py's twips
-    constants). Lifted from tests/test_format_document.py's AC7 block."""
-    section = doc.sections[0]
-    expected = (
-        ("top", geometry.MARGIN_TOP_TWIPS, section.top_margin),
-        ("bottom", geometry.MARGIN_BOTTOM_TWIPS, section.bottom_margin),
-        ("left", geometry.MARGIN_LEFT_TWIPS, section.left_margin),
-        ("right", geometry.MARGIN_RIGHT_TWIPS, section.right_margin),
-    )
+    constants), on EVERY section. Lifted from tests/test_format_document.py's
+    AC7 block; gts-atpv.44 widened it from doc.sections[0] only -- a
+    multi-section document (Google's export commonly splits at a page-setup
+    change) could carry a nonconformant later section that this check never
+    saw."""
     violations = []
-    for side, expected_twips, actual in expected:
-        if actual != Twips(expected_twips):
-            violations.append(
-                Violation("rule2-margins", f"{side} margin {actual!r} != {expected_twips} twips")
-            )
+    for idx, section in enumerate(doc.sections):
+        expected = (
+            ("top", geometry.MARGIN_TOP_TWIPS, section.top_margin),
+            ("bottom", geometry.MARGIN_BOTTOM_TWIPS, section.bottom_margin),
+            ("left", geometry.MARGIN_LEFT_TWIPS, section.left_margin),
+            ("right", geometry.MARGIN_RIGHT_TWIPS, section.right_margin),
+        )
+        for side, expected_twips, actual in expected:
+            if actual != Twips(expected_twips):
+                violations.append(
+                    Violation(
+                        "rule2-margins",
+                        f"section {idx}: {side} margin {actual!r} != {expected_twips} twips",
+                    )
+                )
     return violations
 
 
@@ -213,22 +229,34 @@ def check_no_stray_direct_formatting(doc: docx.document.Document, front_matter_c
 
 def check_footer_pagination(document_xml: str) -> list[Violation]:
     """Rule 9 -- pagination begins at page 2, activated via w:titlePg once a
-    first/default footer split exists. Mirrors geometry.apply_footer_
-    pagination's own can/cannot-enforce distinction: no first/default split
-    at all is not itself a violation of a formatted document (it's a
-    can't-enforce report finding on the *transform* side, see
-    geometry.apply_footer_pagination), only an existing split left inactive
-    is."""
-    has_first = '<w:footerReference w:type="first"' in document_xml
-    has_default = '<w:footerReference w:type="default"' in document_xml
-    if has_first and has_default and "<w:titlePg" not in document_xml:
-        return [
-            Violation(
-                "rule9-footer-pagination",
-                "first/default footer split present but w:titlePg is not active",
+    first/default footer split exists. Reasons per-section (gts-atpv.44 --
+    a whole-document substring check couldn't tell which section had the
+    split, so a conformant section 1 could mask a nonconformant section 2 or
+    vice versa; footerReference/titlePg both live inside their own w:sectPr).
+    Mirrors geometry.apply_footer_pagination's own can/cannot-enforce
+    distinction: a section with no first/default split at all is not itself
+    a violation (it's a can't-enforce report finding on the *transform*
+    side), only an existing split left inactive on a section is."""
+    violations: list[Violation] = []
+    idx = 0
+
+    def _check(sect_pr):
+        nonlocal idx
+        types = geometry._sectpr_footer_types(sect_pr)
+        has_split = "first" in types and "default" in types
+        active = sect_pr.find(wtag("titlePg")) is not None
+        if has_split and not active:
+            violations.append(
+                Violation(
+                    "rule9-footer-pagination",
+                    f"section {idx}: first/default footer split present but w:titlePg is not active",
+                )
             )
-        ]
-    return []
+        idx += 1
+        return False  # read-only: never mutate
+
+    for_each_element(document_xml, "sectPr", _check)
+    return violations
 
 
 def check_tier_c_findings(document_xml: str, front_matter_offset: int = 0) -> list[Violation]:
