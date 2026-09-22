@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GC Format — per-rule checkbox picker (MOCKUP)</title>
+<!--
+  MOCKUP ONLY — gts-atpv.28 pre-implementation review artifact.
+  Not production code, not deployed, no google.script.run. Every label below is
+  copied verbatim from _GC_FORMAT_RULE_LABELS / _GC_FORMAT_OPERATION_CATALOG in
+  src/GcFormatRules.js (lines 311-360); the grouping is copied from the actual
+  execution order in src/WebApp.js _handleGcFormatDocument (~2130-2250) and
+  _gcFormatBuildRunStages. Nothing here invents wording.
+-->
+<style>
+  :root {
+    --bg: #ffffff; --fg: #202124; --muted: #5f6368; --faint: #9aa0a6;
+    --line: #e0e0e0; --line-soft: #e8eaed; --panel: #fbfcfe;
+    --accent: #1a73e8; --ok-fg: #0d652d; --ok-bg: #e6f4ea; --ok-line: #b7e1c4;
+    --warn-bg: #fef7e0; --warn-line: #f2d888; --warn-fg: #7a5b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1f1f1f; --fg: #e8eaed; --muted: #9aa0a6; --faint: #7a7f85;
+      --line: #3c4043; --line-soft: #2f3134; --panel: #26282b;
+      --accent: #8ab4f8; --ok-fg: #81c995; --ok-bg: #1e3226; --ok-line: #34613f;
+      --warn-bg: #332b12; --warn-line: #5c4c19; --warn-fg: #f6d47a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1f1f1f; --fg: #e8eaed; --muted: #9aa0a6; --faint: #7a7f85;
+    --line: #3c4043; --line-soft: #2f3134; --panel: #26282b;
+    --accent: #8ab4f8; --ok-fg: #81c995; --ok-bg: #1e3226; --ok-line: #34613f;
+    --warn-bg: #332b12; --warn-line: #5c4c19; --warn-fg: #f6d47a;
+  }
+
+  body {
+    font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: var(--fg);
+    background: var(--bg); margin: 0; padding: 16px; padding-bottom: 34px;
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  p.sub { color: var(--muted); margin: 0 0 12px; line-height: 1.45; }
+
+  .mockbar {
+    border: 1px dashed var(--warn-line); background: var(--warn-bg); color: var(--warn-fg);
+    border-radius: 6px; padding: 7px 10px; margin: 0 0 14px; font-size: 12px; line-height: 1.5;
+  }
+  .mockbar b { font-weight: bold; }
+
+  /* ---- operation group ---- */
+  .grp { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+  .grp > header {
+    display: flex; gap: 8px; align-items: baseline;
+    padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line-soft);
+  }
+  .grp > header input { flex: none; position: relative; top: 2px; }
+  .grp > header label { font-weight: bold; cursor: pointer; flex: none; white-space: nowrap; }
+  .grp > header .opdesc { color: var(--muted); flex: 1 1 auto; min-width: 0; font-size: 12px; }
+  .grp.off > header label, .grp.off .rule { opacity: .55; }
+
+  .stageno {
+    flex: none; font-size: 10.5px; color: var(--muted); border: 1px solid var(--line);
+    border-radius: 999px; padding: 1px 7px; background: var(--bg); white-space: nowrap;
+  }
+  .tag {
+    flex: none; font-size: 10.5px; padding: 1px 7px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); background: var(--bg); white-space: nowrap;
+  }
+  .tag.applied { color: var(--ok-fg); background: var(--ok-bg); border-color: var(--ok-line); }
+  .tag.readonly { font-style: italic; }
+  .tag.proposed { border-style: dashed; }
+
+  ul.rules { list-style: none; margin: 0; padding: 4px 0; }
+  .rule { display: flex; gap: 8px; align-items: baseline; padding: 4px 10px 4px 26px; }
+  .rule:hover { background: var(--panel); }
+  .rule input { flex: none; position: relative; top: 2px; }
+  .rule .rid {
+    flex: none; font-family: "Roboto Mono", Consolas, monospace; font-size: 11px;
+    color: var(--faint); min-width: 3.1em;
+  }
+  .rule label { cursor: pointer; flex: 1 1 auto; min-width: 0; }
+  .rule.proposed label { color: var(--muted); }
+
+  .note { color: var(--muted); font-size: 11.5px; padding: 2px 10px 8px 26px; line-height: 1.45; }
+
+  .actions { margin-top: 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .actions .spacer { margin-left: auto; }
+  .actions .selectall { color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  button {
+    font-size: 0.95rem; padding: 9px 15px; border: none; border-radius: 6px;
+    background: var(--accent); color: #fff; cursor: pointer; font-family: inherit;
+  }
+  button:disabled { background: var(--line); color: var(--faint); cursor: default; }
+  button.secondary { background: var(--panel); color: var(--fg); border: 1px solid var(--line); }
+
+  /* ---- run-order preview / results echo ---- */
+  details.preview { margin-top: 16px; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  details.preview summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+  .panel {
+    margin-top: 10px; padding: 11px 13px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg);
+  }
+  .panel h2 { font-size: 12px; margin: 0 0 6px; }
+  #stageList { list-style: none; margin: 0 0 8px; padding: 0; }
+  #stageList li { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: var(--muted); font-size: 12px; }
+  #ruleEcho { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line-soft); }
+  #ruleEcho li { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 12px; color: var(--muted); }
+  #ruleEcho .ruleLabel { flex: 1 1 auto; min-width: 0; }
+  #ruleEcho .ruleCount {
+    flex: none; font-variant-numeric: tabular-nums; color: var(--fg);
+    font-weight: bold; min-width: 1.4em; text-align: right;
+  }
+  .empty { color: var(--faint); font-size: 12px; }
+
+  footer.ver {
+    position: fixed; bottom: 0; left: 0; right: 0; padding: 4px 16px;
+    font-size: 0.72rem; color: var(--faint); background: var(--panel);
+    border-top: 1px solid var(--line-soft); text-align: right;
+  }
+  @media (max-width: 480px) {
+    .grp > header { flex-wrap: wrap; }
+    .grp > header .opdesc { flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="mockbar">
+    <b>MOCKUP — gts-atpv.28, not production.</b> Labels are verbatim from
+    <code>_GC_FORMAT_RULE_LABELS</code>; grouping and stage numbering are the real
+    execution order (<code>_gcFormatBuildRunStages</code> → <code>_handleGcFormatDocument</code>).
+    Checkboxes toggle and the run-order preview at the bottom updates live; nothing calls the server.
+    Compare with <a href="gc-format-checkbox-picker-b.html">variant B (outcome grouping)</a>.
+  </div>
+
+  <h1>GC Format</h1>
+  <p class="sub" id="scopeNote">
+    Structure and Format will apply to your selection (6 items, captured when you opened this
+    dialog). Every other rule always applies to the whole document.
+  </p>
+
+  <!-- Stage 1 -->
+  <div class="grp" data-op="document_styles">
+    <header>
+      <input type="checkbox" class="opbox" id="op_document_styles" checked>
+      <label for="op_document_styles">Document styles</label>
+      <span class="opdesc">Named-style definitions for Normal Text and Heading 1–4.</span>
+      <span class="stageno">runs 1st</span>
+      <span class="tag">whole doc</span>
+    </header>
+    <ul class="rules">
+      <li class="rule"><input type="checkbox" checked data-label="Left-justified, ragged right"><span class="rid">3</span><label>Left-justified, ragged right</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Headings bold"><span class="rid">4</span><label>Headings bold</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Heading color: black"><span class="rid">4a</span><label>Heading color: black</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Headings centered"><span class="rid">4b</span><label>Headings centered</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Body text: 12pt Times New Roman"><span class="rid">5</span><label>Body text: 12pt Times New Roman</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Heading 1/Heading 2 sizing"><span class="rid">6a</span><label>Heading 1/Heading 2 sizing</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Single-spaced within a paragraph"><span class="rid">7</span><label>Single-spaced within a paragraph</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Double-spaced between paragraphs"><span class="rid">8</span><label>Double-spaced between paragraphs</label></li>
+    </ul>
+    <p class="note">
+      These eight edit the document’s <i>named-style definitions</i>, not individual paragraphs —
+      one <code>updateParagraphStyle</code>/<code>updateTextStyle</code> per named style covering
+      several of them at once. Per-rule selection needs the field masks split per rule
+      (blocked on gts-atpv.20/.22).
+    </p>
+  </div>
+
+  <!-- Stage 2 -->
+  <div class="grp" data-op="page_setup">
+    <header>
+      <input type="checkbox" class="opbox" id="op_page_setup" checked>
+      <label for="op_page_setup">Page setup</label>
+      <span class="opdesc">Margins and footer pagination.</span>
+      <span class="stageno">runs 2nd</span>
+      <span class="tag">whole doc</span>
+    </header>
+    <ul class="rules">
+      <li class="rule"><input type="checkbox" checked data-label="Margins (1&quot; top/bottom, 0.75&quot; left/right)"><span class="rid">2</span><label>Margins (1" top/bottom, 0.75" left/right)</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Footer pagination from page 2"><span class="rid">9</span><label>Footer pagination from page 2</label></li>
+    </ul>
+  </div>
+
+  <!-- Stage 3 -->
+  <div class="grp" data-op="structure">
+    <header>
+      <input type="checkbox" class="opbox" id="op_structure" checked>
+      <label for="op_structure">Structure</label>
+      <span class="opdesc">Heading classification.</span>
+      <span class="stageno">runs 3rd</span>
+      <span class="tag">selection</span>
+    </header>
+    <ul class="rules">
+      <li class="rule"><input type="checkbox" checked data-label="Titles reclassified to Heading 3/4 (13-14pt Times New Roman)"><span class="rid">6</span><label>Titles reclassified to Heading 3/4 (13–14pt Times New Roman)</label></li>
+      <li class="rule proposed"><input type="checkbox" data-label="Policy Statement paragraph (bold, centered, Normal Text)"><span class="rid">new</span><label>Policy Statement paragraph (bold, centered, Normal Text)</label><span class="tag proposed">proposed · gts-atpv.25</span></li>
+    </ul>
+    <p class="note">
+      Structure must finish before Format reads the document again — the engine keeps that order
+      whatever subset is ticked.
+    </p>
+  </div>
+
+  <!-- Stage 4 -->
+  <div class="grp" data-op="format">
+    <header>
+      <input type="checkbox" class="opbox" id="op_format" checked>
+      <label for="op_format">Format</label>
+      <span class="opdesc">Paragraph- and run-level formatting.</span>
+      <span class="stageno">runs 4th</span>
+      <span class="tag">selection</span>
+    </header>
+    <ul class="rules">
+      <li class="rule"><input type="checkbox" checked data-label="Direct-formatting strip"><span class="rid">strip</span><label>Direct-formatting strip</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Bold lead-in"><span class="rid">8a</span><label>Bold lead-in</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Numbered-list spacing"><span class="rid">8b</span><label>Numbered-list spacing</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Blank-paragraph cleanup"><span class="rid">cleanup</span><label>Blank-paragraph cleanup</label></li>
+      <li class="rule proposed"><input type="checkbox" data-label="TOC paragraphs: no space above/below"><span class="rid">new</span><label>TOC paragraphs: no space above/below</label><span class="tag proposed">proposed · gts-atpv.27</span></li>
+    </ul>
+    <p class="note">
+      Strip removes font size, colour and bold and preserves italic, underline, superscript,
+      links, paragraph shading and borders. Today strip must run before Bold lead-in;
+      gts-atpv.20 collapses the two into one desired-state computation, at which point that
+      ordering constraint disappears (and this could become a single checkbox).
+    </p>
+  </div>
+
+  <!-- Stage 5 -->
+  <div class="grp" data-op="report">
+    <header>
+      <input type="checkbox" class="opbox" id="op_report" checked>
+      <label for="op_report">Report</label>
+      <span class="opdesc">Audits only — never changes the document.</span>
+      <span class="stageno">runs last</span>
+      <span class="tag readonly">read-only</span>
+    </header>
+    <ul class="rules">
+      <li class="rule"><input type="checkbox" checked data-label="Bibliography alphabetized"><span class="rid">10</span><label>Bibliography alphabetized</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Footnotes not used"><span class="rid">11</span><label>Footnotes not used</label></li>
+      <li class="rule"><input type="checkbox" checked data-label="Broken internal links"><span class="rid">11a</span><label>Broken internal links</label></li>
+    </ul>
+  </div>
+
+  <div class="actions">
+    <button id="runBtn">Run GC Format</button>
+    <button class="secondary" id="dryRunBtn">Preview (dry run)</button>
+    <label class="selectall"><input type="checkbox" id="allBox" checked> select all</label>
+    <button class="secondary spacer" id="cancelBtn">Cancel</button>
+  </div>
+
+  <details class="preview" open>
+    <summary>What the engine will run, and how the results list will read</summary>
+    <div class="panel">
+      <h2>Run order (engine-owned)</h2>
+      <ul id="stageList"></ul>
+      <h2>Results list — same labels, with counts</h2>
+      <ul id="ruleEcho"></ul>
+    </div>
+  </details>
+
+</div>
+<footer class="ver">mockup · gts-atpv.28 · 2026-09-16</footer>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+
+  function ruleBoxes(scope) {
+    return Array.prototype.slice.call((scope || document).querySelectorAll('.rule input'));
+  }
+
+  // Operation box = master for its group. Ticking any rule implies its operation runs.
+  Array.prototype.forEach.call(document.querySelectorAll('.grp'), function (grp) {
+    var op = grp.querySelector('.opbox');
+    op.addEventListener('change', function () {
+      ruleBoxes(grp).forEach(function (b) { b.checked = op.checked; });
+      sync();
+    });
+    ruleBoxes(grp).forEach(function (b) {
+      b.addEventListener('change', sync);
+    });
+  });
+
+  $('allBox').addEventListener('change', function () {
+    var on = $('allBox').checked;
+    ruleBoxes().forEach(function (b) { b.checked = on; });
+    Array.prototype.forEach.call(document.querySelectorAll('.opbox'), function (b) { b.checked = on; });
+    sync();
+  });
+
+  // Fake, stable per-rule counts so the results echo looks like a real second-run report.
+  var FAKE = {
+    'Left-justified, ragged right': 1, 'Headings bold': 4, 'Heading color: black': 4,
+    'Headings centered': 4, 'Body text: 12pt Times New Roman': 1, 'Heading 1/Heading 2 sizing': 4,
+    'Single-spaced within a paragraph': 1, 'Double-spaced between paragraphs': 1,
+    'Margins (1" top/bottom, 0.75" left/right)': 1, 'Footer pagination from page 2': 1,
+    'Titles reclassified to Heading 3/4 (13-14pt Times New Roman)': 2,
+    'Policy Statement paragraph (bold, centered, Normal Text)': 1,
+    'Direct-formatting strip': 17, 'Bold lead-in': 6, 'Numbered-list spacing': 3,
+    'Blank-paragraph cleanup': 2, 'TOC paragraphs: no space above/below': 0,
+    'Bibliography alphabetized': 0, 'Footnotes not used': 0, 'Broken internal links': 1
+  };
+
+  function sync() {
+    var stages = [], echo = [];
+    Array.prototype.forEach.call(document.querySelectorAll('.grp'), function (grp) {
+      var picked = ruleBoxes(grp).filter(function (b) { return b.checked; });
+      var op = grp.querySelector('.opbox');
+      op.checked = picked.length > 0;
+      op.indeterminate = picked.length > 0 && picked.length < ruleBoxes(grp).length;
+      grp.classList.toggle('off', picked.length === 0);
+      if (!picked.length) return;
+      stages.push(grp.querySelector('.grp > header label').textContent + ' — ' +
+                  picked.length + ' rule' + (picked.length === 1 ? '' : 's'));
+      picked.forEach(function (b) { echo.push(b.getAttribute('data-label')); });
+    });
+
+    // format + report are one call when both are selected (changeReport is built in-memory).
+    var names = stages.map(function (s) { return s.split(' — ')[0]; });
+    if (names.indexOf('Format') !== -1 && names.indexOf('Report') !== -1) {
+      var fi = names.indexOf('Format'), ri = names.indexOf('Report');
+      stages[fi] = 'Format + report — ' + stages[fi].split(' — ')[1] +
+                   ' + ' + stages[ri].split(' — ')[1];
+      stages.splice(ri, 1);
+    }
+
+    $('stageList').innerHTML = stages.length
+      ? stages.map(function (s, i) { return '<li><span>' + (i + 1) + '.</span> ' + s + '</li>'; }).join('')
+      : '<li class="empty">Nothing selected — Run is disabled.</li>';
+
+    $('ruleEcho').innerHTML = echo.length
+      ? echo.map(function (l) {
+          var n = FAKE[l] == null ? 0 : FAKE[l];
+          return '<li><span class="ruleLabel">' + l + '</span>' +
+                 '<span class="ruleCount">' + n + '</span></li>';
+        }).join('')
+      : '<li class="empty">—</li>';
+
+    $('runBtn').disabled = !echo.length;
+    $('dryRunBtn').disabled = !echo.length;
+    var all = ruleBoxes();
+    $('allBox').checked = all.every(function (b) { return b.checked; });
+    $('allBox').indeterminate = !$('allBox').checked && all.some(function (b) { return b.checked; });
+  }
+
+  ['runBtn', 'dryRunBtn', 'cancelBtn'].forEach(function (id) {
+    $(id).addEventListener('click', function () {
+      alert('Mockup — no server call. ' + $(id).textContent + ' would run the stages listed below.');
+    });
+  });
+
+  sync();
+</script>
+</body>
+</html>

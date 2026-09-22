@@ -1,33 +1,20 @@
 /**
  * WebApp.js
  *
- * doGet  — self-registers the canonical WEBAPP_URL script property on first visit.
- * doPost — verifies WEBAPP_SECRET and routes action payloads.
+ * doGet  — read-only; WEBAPP_URL is registered at deploy time
+ *          (manage-deployments.js, gts-g4ax). See WEBAPP_DOGET_ROUTE_TABLE.
+ * doPost — routes action payloads through WEBAPP_ROUTE_TABLE, a declared
+ *          gate per route (gts-8v8w, review-260910.md stage route-table).
  *
  * The Web App runs as USER_DEPLOYING (sheet owner) so the add-on sidebar
  * (which runs as the active user) can write to the restricted ActionSheet.
  */
 
-/**
- * Returns the effective and active user emails for the current execution context.
- * Safe to call from any surface — catches and ignores unavailable identity APIs
- * (e.g. simple triggers where Session is restricted).
- *
- * On WebApp surfaces (doGet/doPost): eu = deployer, au = caller.
- * On add-on trigger surfaces (sidebar, chipHover, menu): eu = au = active user.
- *
- * @returns {{ eu: string, au: string }}
- */
 // 1-based column numbers from the authoritative schema — use these everywhere
 // instead of magic integers so a future column change only touches ContractSchema.js.
 var _ACOL = CONTRACT_SCHEMA.sheetAction.columnsByField;
 
-function _getIdentity() {
-  var eu = ''; var au = '';
-  try { eu = Session.getEffectiveUser().getEmail(); } catch (_) {}
-  try { au = Session.getActiveUser().getEmail();    } catch (_) {}
-  return { eu: eu, au: au, version: BUILD_INFO.version };
-}
+// _getIdentity() moved to Util.js (gts-qfd7, review-260910.md stage webapp-util-extract).
 
 /**
  * ?cmd=version — the deploy-verification contract (GAS-Core gas-deployment RECOMMENDATION §3.2).
@@ -69,7 +56,7 @@ function _extractDeploymentId(url) {
 }
 
 function doGet(e) {
-  // Ahead of the WEBAPP_URL registration and logging below: a version poll must stay cheap and
+  // Ahead of the WEBAPP_URL read and logging below: a version poll must stay cheap and
   // must not depend on any script property or side effect succeeding.
   if (e && e.parameter && e.parameter.cmd === 'version') {
     return _handleVersionRequest();
@@ -79,19 +66,22 @@ function doGet(e) {
   // Normalize org-specific URL to the canonical form stored in script properties
   url = url.replace(/https:\/\/script\.google\.com\/a\/[^\/]+\/macros\//, 'https://script.google.com/macros/');
 
-  var props      = PropertiesService.getScriptProperties();
-  var storedUrl  = props.getProperty('WEBAPP_URL') || '';
-  var urlStatus;
-
-  if (!storedUrl) {
-    props.setProperty('WEBAPP_URL', url);
-    urlStatus = 'registered (was unset)';
-  } else if (storedUrl !== url) {
-    props.setProperty('WEBAPP_URL', url);
-    urlStatus = 'updated (was: ' + storedUrl + ')';
-  } else {
-    urlStatus = 'unchanged';
-  }
+  // gts-g4ax (review-260910.md stage route-table): READ-ONLY. doGet used to
+  // write WEBAPP_URL to Script Properties on every anonymous hit (registering
+  // it on first visit, updating it on drift) -- a Script Property write on
+  // every single GET, paid by any anonymous caller. WEBAPP_URL is now
+  // registered once, at deploy time, by manage-deployments.js's postDeploy
+  // hook (scripts/deploy-hooks.js's registerWebappUrl -> the set_webapp_url
+  // route, WEBAPP_SECRET-gated). This diagnostic line only ever READS the
+  // stored value now; nothing currently reachable depends on doGet being the
+  // one to keep it fresh (getWebAppUrl(), Version.js, returns BUILD_INFO.
+  // webappUrl -- stamped at deploy time -- and never reads this property at
+  // all; the property's only consumer is get_test_config's diagnostic
+  // readback and this plain-text line, both informational).
+  var storedUrl = PropertiesService.getScriptProperties().getProperty('WEBAPP_URL') || '';
+  var urlStatus = !storedUrl
+    ? 'unset (register via manage-deployments.js)'
+    : (storedUrl !== url ? 'stale (stored: ' + storedUrl + ')' : 'unchanged');
 
   GasLogger.log('webapp.doGet', { url: url, urlStatus: urlStatus });
   if (e && e.parameter && e.parameter.deploy === '1') {
@@ -99,12 +89,14 @@ function doGet(e) {
     // queryable Axiom event, not buried in every routine ping/visit.
     GasLogger.log('webapp.deploy', { url: url });
   }
-  GasLogger.flush();
+  // gts-g4ax: the eager flush() that used to sit here (a synchronous
+  // UrlFetchApp POST before any page rendered, paid by every anonymous hit)
+  // is gone -- these entries now ride along with whichever branch below
+  // flushes on its own way out (_handlePreviewNotice/_handleTeamView/
+  // _handleRegister all already do), or the flush() added at the plain-text
+  // fallback's own return, just below.
 
-  // [PROBE] — note: hitting this URL also updates WEBAPP_URL (above) as a side effect.
-  // Since getWebAppUrl() checks BUILD_INFO.webappUrl first, this only affects DEV context
-  // where BUILD_INFO.webappUrl is empty. Test ordering (doGet.dev then doGet.test) leaves
-  // WEBAPP_URL = /exec by the time any sync runs, so impact is contained.
+  // [PROBE]
   var _probeRun     = (e && e.parameter && e.parameter.probe_run)     || '';
   var _probeSurface = (e && e.parameter && e.parameter.probe_surface) || 'doGet';
   PROBE_setRunId(_probeRun);
@@ -122,16 +114,16 @@ function doGet(e) {
     return _handleTeamView(e);
   }
 
-  if (e && e.parameter && e.parameter.cmd === 'survey') {
-    return _handleSurvey(e);
-  }
-
   if (e && e.parameter && e.parameter.cmd === 'register') {
     return _handleRegister(e);
   }
 
+  if (e && e.parameter && e.parameter.cmd === 'gcformat_config') {
+    return _handleGcFormatConfigPage(e);
+  }
+
   var params = (e && e.parameter) ? JSON.stringify(e.parameter) : '{}';
-  return ContentService.createTextOutput(
+  var fallback = ContentService.createTextOutput(
     'GActionSheet ' + BUILD_INFO.version + '\n' +
     'Build:      ' + BUILD_INFO.buildDate + '\n' +
     'WebApp:     ' + url + '\n' +
@@ -142,7 +134,39 @@ function doGet(e) {
     'pathInfo:      ' + ((e && e.pathInfo)     || '(none)') + '\n' +
     'contentLength: ' + ((e && e.contentLength != null) ? e.contentLength : '-1')
   );
+  // gts-g4ax: this branch previously had NO flush() of its own -- the now-
+  // removed eager flush() above used to cover it. Added here (response
+  // already built, so this is "past response construction" per the bead's
+  // design) so the webapp.doGet/webapp.deploy entries logged above are never
+  // stranded in the buffer for a plain unrecognized-cmd hit.
+  GasLogger.flush();
+  return fallback;
 }
+
+// gts-otmu: doGet's cmd table, for documentation/registry completeness --
+// gts-6mm5 (stage auth-gate-close) already established every doGet command
+// is 'open' by design; there is no auth-by-statement-order risk here the way
+// there was in doPost (WEBAPP_ROUTE_TABLE), so doGet's own dispatch (above)
+// is left as plain `if`s rather than converted to a second table-driven
+// mechanism -- a table with zero gate diversity buys no correctness benefit,
+// only indirection. Declared here purely so gts-avan/gts-otmu's conformance
+// and registry checks have a complete, accurate map of doGet's surface too.
+var WEBAPP_DOGET_ROUTE_TABLE = {
+  version:  { gate: 'open', handler: _handleVersionRequest },
+  preview:  { gate: 'open', handler: _handlePreviewNotice },
+  teamview: { gate: 'open', handler: _handleTeamView },
+  // register (WebApp.js's _handleRegister) is 'open' by the same dispatcher-
+  // level standard as the other three, but is a known, separately-tracked
+  // elevation-of-privilege finding (DriveApp.getFileById + syncDocument run
+  // as the deployer for ANY anonymous caller-supplied docId) -- see
+  // `bd remember doget-register-elevation-risk`, discovered in stage
+  // auth-gate-close (gts-6mm5) and deliberately NOT fixed here; this stage's
+  // route table records its gate as it actually is today, not as it should be.
+  register: { gate: 'open', handler: _handleRegister,
+    note: 'known elevation-of-privilege finding, see bd remember doget-register-elevation-risk' },
+  gcformat_config: { gate: 'open', handler: _handleGcFormatConfigPage,
+    note: 'thin landing page only -- discloses nothing beyond the docId it was already given; the actual identity-gated picker UI lives on the verified team portal (see handler header, ADR-0032)' }
+};
 
 /**
  * doGet ?cmd=preview&docId=<docId>&ain=AI-N — ADR-0017 Phase 1 anonymous chip
@@ -184,7 +208,7 @@ function _handlePreviewNotice(e) {
   var docDataRow = _readDocDataRow(ss, docId);
   var teamId     = (docDataRow && docDataRow.teamId) || '';
   var docViewUrl = teamId
-    ? (_VERIFIED_TEAM_PORTAL_BASE + '?doc=' + encodeURIComponent(docId) + '&team=' + encodeURIComponent(teamId))
+    ? (_verifiedTeamPortalBase() + '?doc=' + encodeURIComponent(docId) + '&team=' + encodeURIComponent(teamId))
     : '';
 
   // webapp.team.handoff — completion log for the chip -> verified-portal
@@ -246,33 +270,68 @@ function _renderPreviewNotice(model) {
   return _renderBrandedPage('GActionSheet', body);
 }
 
+// _renderBrandedPage() moved to Util.js (gts-qfd7, review-260910.md stage webapp-util-extract).
+
 /**
- * Wraps a body fragment in the suite-branded HTML shell (logo + suite name
- * header, shared styling) so every anonymous WebApp page — chip preview
- * notice, team view — carries consistent branding from the single source of
- * truth in Constants.js (generated by assets/brand-NUUTS/deploy-brand.sh)
- * rather than each page hard-coding its own name/logo.
+ * doGet ?cmd=gcformat_config&docId=<docId> — GC Format configurator landing
+ * page (gts-atpv.14, ADR-0032). "Format (GC)…" (GcFormat.js, every surface)
+ * opens this URL.
  *
- * @param {string} title document <title> / HtmlOutput title.
- * @param {string} bodyHtml pre-escaped HTML fragment for the page body.
+ * DESIGN DECISION, recorded here and in the contract §4 amendment — flagged
+ * for the Slice review gate (gts-atpv.11) to confirm: this page is
+ * deliberately a THIN landing page, not the picker UI itself. ADR-0021
+ * already established, empirically, that Google Identity Services' sign-in
+ * widget cannot run inside an HtmlService page — GAS serves such pages from
+ * a rotating `*.googleusercontent.com` sandbox origin, which cannot be
+ * registered as an Authorized JavaScript origin with Google Cloud Console.
+ * That is exactly why the verified team portal (index.html/doc.html) is
+ * hosted externally on GitHub Pages instead (ADR-0021's "External hosting is
+ * now load-bearing" consequence). The actual operations checklist + GIS
+ * sign-in therefore lives on a NEW page on that same external portal
+ * (static-portal/src/gcformat.html) — reusing its already-built, already-
+ * tested GIS+assertion machinery rather than re-solving a problem this
+ * project already solved once. This doGet page satisfies "served by doGet"
+ * at the menu's own entry point (AC5/AC6) and discloses nothing beyond the
+ * docId it was already given (`gate: 'open'`, WEBAPP_DOGET_ROUTE_TABLE) —
+ * the actual identity gate is _resolveDocAccessTier (gts-atpv.16), enforced
+ * inside gc_format_document/gc_format_get_context, not here.
+ *
+ * No team/DocData lookup here (gts-atpv.16): GC Format's access model is
+ * doc-scoped, not team-scoped, so this landing page needs nothing beyond
+ * the docId it was already given to build the portal link; an untracked
+ * docId still renders a link (the portal page resolves the caller's real
+ * doc-scoped tier via _resolveDocAccessTier and explains the gap if NONE,
+ * exactly like doc.html already does for any document a caller can't see).
+ *
+ * @param {Object} e doGet event; reads e.parameter.docId.
  * @return {HtmlOutput}
  */
-function _renderBrandedPage(title, bodyHtml) {
-  var html =
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + _escapeHtml(title) + '</title>' +
-    '<style>body{font-family:Arial,sans-serif;max-width:560px;margin:40px auto;' +
-    'padding:0 16px;color:#202124}h1{font-size:1.25rem}a{color:#1a73e8}' +
-    '.brand{display:flex;align-items:center;gap:8px;margin-bottom:24px}' +
-    '.brand img{height:28px}.brand span{font-size:0.95rem;color:#5f6368}' +
-    'table{border-collapse:collapse;width:100%}th,td{padding:6px 8px;text-align:left;' +
-    'border-bottom:1px solid #e0e0e0}</style>' +
-    '</head><body>' +
-    '<div class="brand"><img src="' + _NORTHLAKE_UU_EMBLEM_URL + '" alt=""><span>' +
-      _escapeHtml(_NORTHLAKE_UU_SUITE_NAME) + '</span></div>' +
-    bodyHtml +
-    '</body></html>';
+function _handleGcFormatConfigPage(e) {
+  var docId = (e && e.parameter && e.parameter.docId) || '';
+  // Opaque pass-through only -- this landing page never parses it, just relays it to
+  // gcformat.html exactly as GcFormat.js's menu/card/universalAction surfaces built it
+  // (_gcFmtBuildRangeDescriptor, contract §3). Absent when the caller had no selection open.
+  var rangeParam = (e && e.parameter && e.parameter.range) || '';
 
-  return HtmlService.createHtmlOutput(html).setTitle(title);
+  GasLogger.log('gcformat.config.page', { docId: docId, hasRange: !!rangeParam });
+  GasLogger.flush();
+
+  if (!docId) {
+    return _renderBrandedPage('GC Format',
+      '<h1>GC Format</h1><p>This link doesn\'t name a document to configure.</p>');
+  }
+
+  var portalUrl = _verifiedTeamPortalBase() + 'gcformat.html?doc=' + encodeURIComponent(docId) +
+                    (rangeParam ? '&range=' + encodeURIComponent(rangeParam) : '');
+
+  var body =
+    '<h1>GC Format</h1>' +
+    '<p>Choose which formatting rules to enforce, sign in to confirm it\'s you, and run them ' +
+    'against this document.</p>' +
+    '<p><a href="' + _escapeHtml(portalUrl) + '" target="_top">Open the GC Format configurator</a></p>' +
+    '<meta http-equiv="refresh" content="0; url=' + _escapeHtml(portalUrl) + '">';
+
+  return _renderBrandedPage('GC Format', body);
 }
 
 /**
@@ -509,14 +568,7 @@ function _renderRegisterResult(model) {
   return _renderBrandedPage('GActionSheet — Register a Document', body);
 }
 
-/**
- * Escapes HTML special characters for safe interpolation into the notice page.
- */
-function _escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-  });
-}
+// _escapeHtml() moved to Util.js (gts-qfd7, review-260910.md stage webapp-util-extract).
 
 function doPost(e) {
   // ?cmd=version / action:'version' — deploy verification (see _handleVersionRequest above).
@@ -584,194 +636,333 @@ function doPost(e) {
     return _jsonResponse({ probe: 'ok', version: BUILD_INFO.version }, 200);
   }
 
-  // [SPIKE] gts-79dw.2 — gated on SPIKE_ENABLED, bypasses the secret gate
-  // intentionally (mirrors the probe route above). See src/SPIKE.js.
-  if (payload.action === 'spike_check_access' && SPIKE_ENABLED) {
-    return _handleSpikeCheckAccess(payload);
-  }
-  if (payload.action === 'spike_seed_access' && SPIKE_ENABLED) {
-    return _handleSpikeSeedAccess(payload);
-  }
-
-  // [SPIKE] gts-6ls9 — gated on SPIKE_COMMENT_POSITION_ENABLED, bypasses the
-  // secret gate intentionally (mirrors the spike routes above). See
-  // src/SPIKE-CommentPosition.js.
-  if (payload.action === 'spike_comment_position' && SPIKE_COMMENT_POSITION_ENABLED) {
-    return _handleSpikeCommentPosition(payload);
-  }
-
-  // gts-79dw.4.1 — verified-board-portal identity + access-tier route.
-  // Bypasses WEBAPP_SECRET intentionally: callers are external GIS-verified
-  // identities that don't (and shouldn't) hold our internal secret. The ID
-  // token itself is the authentication; see src/AccessControl.js.
-  if (payload.action === 'verify_and_resolve_access') {
-    return _handleVerifyAndResolveAccess(payload);
-  }
-
-  // gts-79dw.4.3 — verified-team-portal read-only listing route (renamed
-  // list_board_actions -> list_team_actions by gts-79dw.4.11). Same bypass
-  // rationale as verify_and_resolve_access above: the ID token is the
-  // authentication, and the tier is re-verified on every call (R8).
-  if (payload.action === 'list_team_actions') {
-    return _handleListTeamActions(payload);
+  // ---------------------------------------------------------------------
+  // gts-8v8w (review-260910.md stage route-table): table-driven dispatch.
+  // Every route below this point used to be a hand-ordered chain of
+  // `if (payload.action === ...)` checks, where a route's auth gate was
+  // whatever gate check it happened to sit textually below or above (F1's
+  // root cause). WEBAPP_ROUTE_TABLE declares each route's gate as data;
+  // lookup is by exact action-name-string equality, so a route's gate can
+  // no longer depend on dispatch order. See WEBAPP_ROUTE_TABLE's own
+  // comment block (below doPost) for the gate-class vocabulary and the
+  // enumerated-before-converting fidelity trace.
+  // ---------------------------------------------------------------------
+  var route = WEBAPP_ROUTE_TABLE[payload.action];
+  if (route && (!route.enabledCheck || route.enabledCheck())) {
+    var gateError = _checkRouteGate(route.gate, payload);
+    if (gateError) return gateError;
+    var routeResult = route.handler(payload);
+    // Uniform trailing flush for every table-dispatched route: a safe no-op
+    // when a handler already flushed internally (flush() returns immediately
+    // when the buffer is empty), and the fix for the three routes
+    // (upsert_action_rows, sync_action_rows, mark_doc_not_found) that
+    // previously relied on a shared trailing flush at the end of the old
+    // WEBAPP_SECRET-gated if/else chain and would otherwise have lost it in
+    // this conversion.
+    GasLogger.flush();
+    return routeResult;
   }
 
-  // gts-gwyg / gts-lgpx — admin-only scan of a team's registered Drive
-  // folder(s) for untracked, action-looking Docs. Same bypass rationale as
-  // the routes above: the signed assertion is the authentication; admin
-  // status is resolved from Config!AdminUsers inside the handler
-  // (src/AdminDocScan.js), not from the ADMIN_SECRET gate (src/Admin.js) —
-  // the verified-team-portal client cannot hold that secret.
-  //
-  // gts-lgpx replaced the single-shot 'admin_scan_team_docs' action with
-  // start/status/resume: the scan now persists progress to a Script Property
-  // and is advanced by a self-rescheduling one-shot trigger
-  // (resumeAdminDocScan), so it survives GAS's execution ceiling instead of
-  // silently truncating at ~261 docs. start does NO doc reads and returns
-  // immediately; status is read-only polling. All three are admin-gated,
-  // status included.
-  if (payload.action === 'admin_scan_start') {
-    return _handleAdminScanStart(payload);
-  }
-  if (payload.action === 'admin_scan_status') {
-    return _handleAdminScanStatus(payload);
-  }
-  if (payload.action === 'admin_scan_resume') {
-    return _handleAdminScanResume(payload);
-  }
-  // gts-qkev — registers selected scan candidates into DocData (cheap:
-  // upsert only, no doc open) so the next syncAll sweep discovers and syncs
-  // them. Same admin gate as the three routes above.
-  if (payload.action === 'admin_scan_track') {
-    return _handleAdminScanTrack(payload);
-  }
+  // No matching route, or a matched route whose enabledCheck failed (a
+  // SPIKE_ENABLED/PROD-exclusion flag currently off) -- falls through to the
+  // exact same WEBAPP_SECRET-then-unknown-action path a nonexistent action
+  // name always hit before this conversion (verified: see review-260910.md
+  // stage 5 handoff's fidelity trace).
+  var gateError2 = _checkWebappSecret(payload);
+  if (gateError2) return gateError2;
+  // gts-c7fp: an unrecognized action name that passed the WEBAPP_SECRET gate must fail
+  // loudly, not mutate the bound spreadsheet. This used to be a legacy-POC fallthrough that
+  // appended a row to whatever sheet happened to be active -- a typo'd or not-yet-deployed
+  // action name was silently written as data instead of erroring, and a retried call (the
+  // caller couldn't tell the plain-text 'ok' body from real success) multiplied the damage
+  // 5x per retry. Reject before any sheet write happens.
+  return _jsonResponse({ ok: false, error: 'unknown action: ' + (payload.action || '(none)') }, 200);
+}
 
-  // gts-79dw.4.17 — verified-team-portal team-switcher discovery route (R21).
-  // Same bypass rationale as the routes above: the ID token is the
-  // authentication. No teamId in the request -- the whole point is
-  // discovering every team the caller has ANY access to. See
-  // src/AccessControl.js's _handleListMyTeams.
-  if (payload.action === 'list_my_teams') {
-    return _handleListMyTeams(payload);
-  }
+// Deployment health-check route handler — called by manage-deployments.js after deploy:test.
+// No testDocId field: GAS holds no script property for any doc ID
+// (ADR-0006 §4) — the master template ID lives only in local.settings.json.
+function _handleGetTestConfig(payload) {
+  var props = PropertiesService.getScriptProperties();
+  return _jsonResponse({
+    testSheetId:      props.getProperty('TEST_SHEET_ID')        || '',
+    gasLoggerFolderId: props.getProperty('GAS_LOGGER_FOLDER_ID') || '',
+    webappUrl:        props.getProperty('WEBAPP_URL')           || '',
+    version:          BUILD_INFO.version,
+    // gts-pfyx: non-null when the most recent Axiom ingest POST came back
+    // non-2xx (e.g. dataset column-limit hit) -- lets the test harness
+    // distinguish "event never fired" from "Axiom ingest is broken" instead
+    // of only discovering the latter as an unexplained 60s timeout.
+    axiomIngestDegraded: GasLogger.getAxiomHealth()
+  }, 200);
+}
 
-  // gts-79dw.4.5 — verified-team-portal sync route (renamed
-  // board_sync_document -> team_sync_document by gts-79dw.4.11). Same bypass
-  // rationale as the routes above: the ID token is the authentication, and
-  // the tier is re-verified on every call (R8). EDIT tier required; rejected
-  // before the sync path runs otherwise (no partial execution). See
-  // src/TeamSync.js.
-  if (payload.action === 'team_sync_document') {
-    return _handleTeamSyncDocument(payload);
+// gts-g4ax (review-260910.md stage route-table): registers WEBAPP_URL at deploy
+// time (manage-deployments.js's postDeploy hook, scripts/deploy-hooks.js's
+// registerWebappUrl) instead of doGet self-registering it as a side effect of
+// every anonymous hit. WEBAPP_SECRET-gated like every other deploy-time config
+// setter (set_axiom_config, set_export_config).
+function _handleSetWebappUrl(payload) {
+  var url = payload.webappUrl || '';
+  if (!url) {
+    return _jsonResponse({ error: 'webappUrl required' });
   }
+  PropertiesService.getScriptProperties().setProperty('WEBAPP_URL', url);
+  GasLogger.log('webapp.url.set', { url: url });
+  GasLogger.flush();
+  return _jsonResponse({ ok: true });
+}
 
-  // gts-79dw.4.13 — View B: verified per-document action view (sidebar's
-  // document view, delivered over the web; distinct from the anonymous
-  // ?cmd=preview / ?cmd=teamview doGet routes). Same bypass rationale as the
-  // routes above: the signed assertion is the authentication, and the tier
-  // is re-verified on every call (R8). See src/DocView.js.
-  if (payload.action === 'get_document_actions') {
-    return _handleGetDocumentActions(payload);
+// gts-8v8w: bootstrap's typeof guard predates the route table and returns a
+// custom "(test-only route, not in this build)" message distinct from the
+// generic "unknown action: <x>" text a disabled/excluded route falls through
+// to elsewhere in the table (see WEBAPP_ROUTE_TABLE's enabledCheck handling
+// below) -- kept as its own small wrapper, gated 'secret' like before, rather
+// than folded into the generic enabledCheck mechanism, specifically to
+// preserve that exact response text unchanged.
+function _dispatchBootstrap(payload) {
+  // typeof, not a bare reference: bootstrap() (TestFixtures.js) hardcodes the
+  // TEST sheet ID and the developer's own TEST_ASSIGNEE_EMAIL -- excluded from
+  // the PROD push by gts-q0a2 along with the rest of that file. Guarded the
+  // same way as run_fixture/spike_comment_position above rather than crash
+  // with ReferenceError on a secret-holder hitting this action against PROD.
+  if (typeof bootstrap !== 'function') {
+    return _jsonResponse({ ok: false, error: 'unknown action: bootstrap (test-only route, not in this build)' }, 200);
   }
+  bootstrap();
+  GasLogger.flush();
+  return _jsonResponse({ ok: true, version: BUILD_INFO.version }, 200);
+}
 
-  // gts-79dw.4.14 — verified-team-portal edit + status-change routes (R16-R18).
-  // Same bypass rationale as the routes above: the signed assertion is the
-  // authentication, and the tier is re-verified on every call (R8). Two
-  // DIFFERENT authorizations (see src/TeamActionWrite.js): team_edit_action
-  // requires _authorizeDocWrite (EDIT tier on the target document's folder);
-  // team_patch_status accepts EITHER _authorizeDocWrite OR that the row's
-  // assignee_email matches the verified caller's email (R17). Both reuse the
-  // existing edit_action_row / patch_action_status mutation cores (now
-  // factored into _editActionRowCore / _patchActionStatusCore below) rather
-  // than re-implementing the Dirty/Date-Modified stamping or status write.
-  if (payload.action === 'team_edit_action') {
-    return _handleTeamEditAction(payload);
-  }
-  if (payload.action === 'team_patch_status') {
-    return _handleTeamPatchStatus(payload);
-  }
+// gts-8v8w: patch_action_status and delete_action_row are each backed by TWO
+// distinct implementations sharing one action name -- a testToken-authenticated
+// ATDD variant (snake_case fields, per ContractSchema.js messages §16.11 #3)
+// and a WEBAPP_SECRET-authenticated production variant, selected today by
+// WHICH of two separate if-blocks matched first. The route table has exactly
+// one entry per action name, so these two tiny dispatch wrappers preserve the
+// existing selection logic (testToken present -> ATDD variant; else -> the
+// production variant, reached only after the table's 'testTokenOrSecret' gate
+// already required a valid secret) as the table's single handler function.
+function _dispatchPatchActionStatus(payload) {
+  return payload.testToken ? _handlePatchActionStatusAtdd(payload) : _handlePatchActionStatus(payload);
+}
+function _dispatchDeleteActionRow(payload) {
+  return payload.testToken ? _handleDeleteActionRowAtdd(payload) : _handleDeleteActionRow(payload);
+}
 
-  // Admin routes (gts-79dw.4.18) — gated by their OWN ADMIN_SECRET, a
-  // distinct, higher-privilege credential from both TEST_TOKEN and
-  // WEBAPP_SECRET below; never reachable via either of those gates. See
-  // src/Admin.js. Checked before the TEST_TOKEN routes so a testToken alone
-  // can never authorize an admin action.
-  if (payload.action === 'bootstrapSecret' || payload.action === 'setScriptProperties') {
-    return _handleAdminAction(payload);
-  }
+// ---------------------------------------------------------------------------
+// WEBAPP_ROUTE_TABLE — gts-8v8w (review-260910.md stage route-table)
+// ---------------------------------------------------------------------------
+//
+// F1's root cause: verify_action_rows/verify_chip_integrity dispatched above
+// the WEBAPP_SECRET gate purely because of WHERE their `if` sat relative to
+// the gate checks -- implicit, undocumented, untested. Every route below
+// names its own gate as DATA; a route's gate can no longer depend on where
+// its entry happens to sit in this file, because lookup is by exact action-
+// name-string equality into a flat object, not sequential if/else matching.
+//
+// Gate classes (the bead's AC names 'secret'|'testToken'|'open'; the other
+// three below are this file's actual auth model, once every route --
+// including the ones that intentionally bypass WEBAPP_SECRET/TEST_TOKEN by
+// design -- is enumerated honestly; documented departure from the AC's
+// literal three-value list, per review-260910.md's stage 5 handoff):
+//   'open'              — the dispatcher enforces no credential at all.
+//   'testToken'         — TEST_TOKEN required (_checkTestToken).
+//   'secret'            — WEBAPP_SECRET required.
+//   'testTokenOrSecret' — EITHER credential accepted (verify_action_rows,
+//                         patch_action_status, delete_action_row -- the three
+//                         routes with a genuine dual production+ATDD path).
+//   'secretOrSignedAssertion' — EITHER WEBAPP_SECRET OR a signed assertion
+//                         accepted (gc_format_document, gts-atpv.14;
+//                         gc_format_run_stage, gts-atpv.18): the add-on-side
+//                         proxy call carries `secret`; the browser-served
+//                         configurator page carries `assertion` instead (a
+//                         secret cannot live in a browser, ADR-0032). Absent
+//                         both, fails closed at the dispatcher; present an
+//                         assertion, the handler itself re-verifies it via
+//                         _resolveDocAccessTier (gts-atpv.16, doc-scoped --
+//                         not team/DocData) before running -- same split
+//                         responsibility as 'signedAssertion' below.
+//   'adminSecret'       — gated by Admin.js's OWN ADMIN_SECRET, checked
+//                         INSIDE _handleAdminAction, never by this dispatcher.
+//   'signedAssertion'   — gated by a GIS-verified ID token / signed NUUC-
+//                         Dispatch HMAC assertion, checked INSIDE the handler
+//                         (AccessControl.js / AdminDocScan.js), never by this
+//                         dispatcher. ADR-0021's third identity (see gts-wxz1,
+//                         docs/security-architecture.md).
+//
+// `enabledCheck` (optional): a route reachable only when a flag/typeof guard
+// passes (SPIKE_ENABLED, the PROD-exclusion typeof guards from gts-q0a2). When
+// present and false, the route is treated as UNMATCHED -- falls through to
+// the same WEBAPP_SECRET-then-unknown-action path a nonexistent action name
+// hits today, exactly reproducing current behaviour for a disabled/excluded
+// route (verified: see review-260910.md stage 5 handoff's fidelity trace).
+//
+// Every route present here was enumerated by reading the pre-conversion
+// doPost/doGet bodies line by line (not inferred) -- the fidelity proof this
+// bead's AC requires is: identical request/response behaviour for every
+// action name, before and after, confirmed by redeploying and re-running
+// stage 1's auth-gate probes against this table (tests/test_auth_gate_verify_routes.py,
+// tests/test_doget_command_gates.py) plus a new full-table probe
+// (tests/test_route_table_contract_conformance.py).
+var WEBAPP_ROUTE_TABLE = {
+  // Note: 'version' and 'probe' are NOT dispatched through this table --
+  // both are hard-coded early-returns in doPost, exactly as before this
+  // conversion, because both must run ahead of GasLogger.startOp/webapp.request
+  // logging with zero other side effects (the deploy pipeline polls 'version'
+  // before WEBAPP_SECRET/TEST_TOKEN/ADMIN_SECRET are even bootstrapped).
+  // Listed here anyway so this table is a COMPLETE map of every doPost action
+  // for gts-avan/gts-otmu's purposes, not just the ones the table itself
+  // executes.
+  version: { gate: 'open', handler: _handleVersionRequest,
+    note: 'dispatched via an early-return ahead of this table, not through it' },
+  probe: { gate: 'open',
+    note: 'dispatched via an early-return ahead of this table, gated only on '
+      + 'payload.probe_run being truthy, not a credential' },
 
-  // Test-token-gated routes — authenticated by per-deployment TEST_TOKEN, not WEBAPP_SECRET.
-  // Checked before the WEBAPP_SECRET gate. Includes run_fixture (fixture dispatcher) and
-  // ATDD test-support routes from ContractSchema.js webApp.testRouteNames (bead .9) and
-  // AtddContracts.js sessionRouteNames (bead .8).
-  if (payload.action === 'run_fixture') {
-    return _handleRunFixture(payload);
-  }
-  if (payload.action === 'edit_action_row') {
-    return _handleEditActionRow(payload);
-  }
-  if (payload.action === 'find_sheet_actions') {
-    return _handleFindSheetActions(payload);
-  }
-  if (payload.action === 'read_team_actions') {
-    return _handleReadTeamActions(payload);
-  }
-  if (payload.action === 'dump_doc_paragraphs') {
-    return _handleDumpDocParagraphs(payload);
-  }
-  if (payload.action === 'dump_raw_docs_api') {
-    return _handleDumpRawDocsApi(payload);
-  }
-  if (payload.action === 'export_document_json') {
-    return _handleExportDocumentJson(payload);
-  }
-  if (payload.action === 'run_export_for_dialog_test') {
-    return _handleRunExportForDialogTest(payload);
-  }
-  if (payload.action === 'get_export_progress_for_dialog_test') {
-    return _handleGetExportProgressForDialogTest(payload);
-  }
-  if (payload.action === 'seed_doc_content') {
-    return _handleSeedDocContent(payload);
-  }
-  if (payload.action === 'rename_doc_for_test') {
-    return _handleRenameDocForTest(payload);
-  }
-  if (payload.action === 'dump_export_index_for_test') {
-    return _handleDumpExportIndexForTest(payload);
-  }
-  if (payload.action === 'create_doc_comment') {
-    return _handleCreateDocComment(payload);
-  }
-  if (payload.action === 'begin_journey_session' ||
-      payload.action === 'end_journey_session') {
-    return _handleJourneySession(payload);
-  }
-  if (payload.action === 'append_doc_paragraph') {
-    return _handleAppendDocParagraph(payload);
-  }
-  if (payload.action === 'verify_action_rows') {
-    return _handleVerifyActionRows(payload);
-  }
-  if (payload.action === 'verify_chip_integrity') {
-    return _handleVerifyChipIntegrity(payload);
-  }
-  if (payload.action === 'import_selected_for_test') {
-    return _handleImportSelectedForTest(payload);
-  }
-  if (payload.action === 'forward_action_rows_test') {
-    return _handleForwardActionRowsAtdd(payload);
-  }
-  // patch_action_status and delete_action_row are production routes (WEBAPP_SECRET-gated
-  // when called by the add-on). When called by the ATDD harness they arrive with a
-  // testToken and snake_case field names per ContractSchema.js messages (§16.11 #3).
-  if (payload.testToken && payload.action === 'patch_action_status') {
-    return _handlePatchActionStatusAtdd(payload);
-  }
-  if (payload.testToken && payload.action === 'delete_action_row') {
-    return _handleDeleteActionRowAtdd(payload);
-  }
+  // [SPIKE] gts-79dw.2/gts-6ls9 — inert in real deployments (flag/typeof
+  // guarded); bypass WEBAPP_SECRET intentionally when enabled. See SPIKE.js /
+  // SPIKE-CommentPosition.js.
+  spike_check_access:      { gate: 'open', handler: _handleSpikeCheckAccess,
+    enabledCheck: function () { return SPIKE_ENABLED; } },
+  spike_seed_access:       { gate: 'open', handler: _handleSpikeSeedAccess,
+    enabledCheck: function () { return SPIKE_ENABLED; } },
+  spike_comment_position:  { gate: 'open',
+    // Wrapped, not a bare `_handleSpikeCommentPosition` reference: that
+    // function lives in SPIKE-CommentPosition.js, which gts-q0a2 excludes
+    // from the PROD push. A bare reference here would be evaluated the
+    // instant this table literal is built (i.e. on every single script
+    // load, not just when this route is hit) and throw ReferenceError in
+    // EVERY PROD request, not just spike_comment_position ones. Wrapping in
+    // a function body defers the name lookup to call time, by which point
+    // enabledCheck() has already confirmed the flag (and therefore the file)
+    // exists -- same typeof-guard discipline as gts-q0a2's other PROD-
+    // exclusion guards, applied here because an object-literal property
+    // value is eager where an `if` condition is not.
+    handler: function (payload) { return _handleSpikeCommentPosition(payload); },
+    enabledCheck: function () {
+      return typeof SPIKE_COMMENT_POSITION_ENABLED !== 'undefined' && SPIKE_COMMENT_POSITION_ENABLED;
+    } },
 
+  // ADR-0021 verified-portal identity boundary (gts-79dw.4.x) — the signed
+  // assertion / GIS ID token IS the authentication; see AccessControl.js,
+  // TeamSync.js, DocView.js, TeamActionWrite.js, AdminDocScan.js.
+  verify_and_resolve_access: { gate: 'signedAssertion', handler: _handleVerifyAndResolveAccess },
+  list_team_actions:         { gate: 'signedAssertion', handler: _handleListTeamActions },
+  admin_scan_start:          { gate: 'signedAssertion', handler: _handleAdminScanStart },
+  admin_scan_status:         { gate: 'signedAssertion', handler: _handleAdminScanStatus },
+  admin_scan_resume:         { gate: 'signedAssertion', handler: _handleAdminScanResume },
+  admin_scan_track:          { gate: 'signedAssertion', handler: _handleAdminScanTrack },
+  list_my_teams:             { gate: 'signedAssertion', handler: _handleListMyTeams },
+  team_sync_document:        { gate: 'signedAssertion', handler: _handleTeamSyncDocument },
+  get_document_actions:      { gate: 'signedAssertion', handler: _handleGetDocumentActions },
+  team_edit_action:          { gate: 'signedAssertion', handler: _handleTeamEditAction },
+  team_patch_status:         { gate: 'signedAssertion', handler: _handleTeamPatchStatus },
+  gc_format_get_context:     { gate: 'signedAssertion', handler: _handleGcFormatGetContext },
+
+  // Admin routes (gts-79dw.4.18) — Admin.js's OWN ADMIN_SECRET, a distinct,
+  // higher-privilege credential never reachable via TEST_TOKEN or
+  // WEBAPP_SECRET.
+  bootstrapSecret:      { gate: 'adminSecret', handler: _handleAdminAction },
+  setScriptProperties:  { gate: 'adminSecret', handler: _handleAdminAction },
+
+  // Test-token-gated routes — TestWebApp.js/AtddContracts.js/ContractSchema.js
+  // webApp.testRouteNames.
+  run_fixture:                  { gate: 'testToken', handler: _handleRunFixture,
+    enabledCheck: function () { return typeof setupTestFixtures === 'function'; } },
+  edit_action_row:               { gate: 'testToken', handler: _handleEditActionRow },
+  find_sheet_actions:            { gate: 'testToken', handler: _handleFindSheetActions },
+  read_team_actions:             { gate: 'testToken', handler: _handleReadTeamActions },
+  dump_doc_paragraphs:           { gate: 'testToken', handler: _handleDumpDocParagraphs },
+  dump_raw_docs_api:             { gate: 'testToken', handler: _handleDumpRawDocsApi },
+  dump_drive_comments:           { gate: 'testToken', handler: _handleDumpDriveComments },
+  export_document_json:          { gate: 'testToken', handler: _handleExportDocumentJson },
+  import_fixture_docx:           { gate: 'testToken', handler: _handleImportFixtureDocx },
+  clone_fixture_doc:              { gate: 'testToken', handler: _handleCloneFixtureDoc },
+  run_export_for_dialog_test:    { gate: 'testToken', handler: _handleRunExportForDialogTest },
+  get_export_progress_for_dialog_test: { gate: 'testToken', handler: _handleGetExportProgressForDialogTest },
+  seed_doc_content:               { gate: 'testToken', handler: _handleSeedDocContent },
+  rename_doc_for_test:            { gate: 'testToken', handler: _handleRenameDocForTest },
+  dump_export_index_for_test:     { gate: 'testToken', handler: _handleDumpExportIndexForTest },
+  create_doc_comment:             { gate: 'testToken', handler: _handleCreateDocComment },
+  begin_journey_session:          { gate: 'testToken', handler: _handleJourneySession },
+  end_journey_session:            { gate: 'testToken', handler: _handleJourneySession },
+  append_doc_paragraph:           { gate: 'testToken', handler: _handleAppendDocParagraph },
+  verify_logerror_redaction:      { gate: 'testToken', handler: _handleVerifyLogErrorRedaction },
+  import_selected_for_test:       { gate: 'testToken', handler: _handleImportSelectedForTest },
+  forward_action_rows_test:       { gate: 'testToken', handler: _handleForwardActionRowsAtdd },
+  verify_chip_integrity:          { gate: 'testToken', handler: _handleVerifyChipIntegrity },
+
+  // Dual-gated (gts-u8eg, stage auth-gate-close): testToken OR WEBAPP_SECRET.
+  verify_action_rows:  { gate: 'testTokenOrSecret', handler: _handleVerifyActionRows },
+  patch_action_status: { gate: 'testTokenOrSecret', handler: _dispatchPatchActionStatus },
+  delete_action_row:   { gate: 'testTokenOrSecret', handler: _dispatchDeleteActionRow },
+
+  // WEBAPP_SECRET-gated — production routes plus deploy-time config setters.
+  set_test_token:        { gate: 'secret', handler: _handleSetTestToken },
+  set_axiom_config:      { gate: 'secret', handler: _handleSetAxiomConfig },
+  set_export_config:     { gate: 'secret', handler: _handleSetExportConfig },
+  set_webapp_url:        { gate: 'secret', handler: _handleSetWebappUrl },
+  axiom_probe:           { gate: 'secret', handler: _handleAxiomProbe },
+  flush_access_cache:    { gate: 'secret', handler: _handleFlushAccessCache },
+  get_test_config:       { gate: 'secret', handler: _handleGetTestConfig },
+  bootstrap:             { gate: 'secret', handler: _dispatchBootstrap },
+  upsert_action_rows:    { gate: 'secret', handler: _handleUpsertActionRows },
+  sync_action_rows:      { gate: 'secret', handler: _handleSyncActionRows },
+  sync_document:         { gate: 'secret', handler: _handleSyncDocument },
+  insert_tracker_table:  { gate: 'secret', handler: _handleInsertTrackerTable },
+  // Dual-gated (gts-atpv.14, ADR-0032): the add-on-side proxy (GcFormat.js's
+  // _gcFmtDispatch, ADR-0030) sends `secret`; the WebApp-served configurator
+  // page (no secret can live in a browser) sends `assertion` instead,
+  // verified inside the handler via _resolveDocAccessTier (gts-atpv.16,
+  // doc-scoped -- not team/DocData/_authorizeDocWrite).
+  gc_format_document:    { gate: 'secretOrSignedAssertion', handler: _handleGcFormatDocument },
+  gc_format_get_saved_operations: { gate: 'secret', handler: _handleGcFormatGetSavedOperations },
+  gc_format_get_dialog_context: { gate: 'secret', handler: _handleGcFormatGetDialogContext },
+  gc_format_run_stage:   { gate: 'secretOrSignedAssertion', handler: _handleGcFormatRunStage },
+  // gts-v4d7: single-invocation collapse of the four-round-trip flow above.
+  // gc_format_run_stage is UNCHANGED and still reachable — nothing currently depends on it
+  // besides the dialog this bead repoints, but removing a working route on the strength of
+  // "nothing else calls it today" is exactly the kind of scope-narrowing this project's own
+  // CLAUDE.md backstop rules warn against; it stays until something explicitly retires it.
+  gc_format_run:         { gate: 'secret', handler: _handleGcFormatRun },
+  mark_doc_not_found:    { gate: 'secret', handler: _handleMarkDocNotFound },
+  list_importable_actions: { gate: 'secret', handler: _handleListImportableActions },
+  forward_action_rows:   { gate: 'secret', handler: _handleForwardActionRows }
+};
+
+/**
+ * Checks a route's declared gate against the incoming payload. Returns null
+ * when the gate passes (dispatch may proceed); returns the exact response
+ * object to send back otherwise -- same shapes doPost always returned for
+ * these failures (JSON {ok:false,error:'unauthorized'} for a bad/missing
+ * secret; TestWebApp.js's plain-text 'test-token-unauthorized'/'test-token-
+ * expired' for testToken).
+ */
+function _checkRouteGate(gate, payload) {
+  if (gate === 'testToken') {
+    return _checkTestToken(payload.testToken || '');
+  }
+  if (gate === 'testTokenOrSecret') {
+    return payload.testToken ? _checkTestToken(payload.testToken) : _checkWebappSecret(payload);
+  }
+  if (gate === 'secret') {
+    return _checkWebappSecret(payload);
+  }
+  if (gate === 'secretOrSignedAssertion') {
+    if (payload.secret)    return _checkWebappSecret(payload);
+    if (payload.assertion) return null; // handler verifies via _resolveDocAccessTier (gts-atpv.16)
+    return _jsonResponse({ ok: false, error: 'unauthorized' }, 200);
+  }
+  // 'open' / 'adminSecret' / 'signedAssertion' — this dispatcher enforces no
+  // credential; the handler enforces its own (or, for 'open', none at all by
+  // design). Declared as data here so WEBAPP_ROUTE_TABLE remains a complete
+  // and honest map of every route's TRUE gate, not just the two classes this
+  // shared dispatcher happens to check itself.
+  return null;
+}
+
+function _checkWebappSecret(payload) {
   var expected = PropertiesService.getScriptProperties().getProperty('WEBAPP_SECRET');
   if (!expected || payload.secret !== expected) {
     // gts-pl2k: a structured JSON body (not the old plain-text 'unauthorized') so a bad-secret
@@ -780,90 +971,7 @@ function doPost(e) {
     // treats a non-JSON body as propagation lag and burns ~90s retrying before giving up.
     return _jsonResponse({ ok: false, error: 'unauthorized' }, 200);
   }
-
-  if (payload.action === 'set_test_token') {
-    return _handleSetTestToken(payload);
-  }
-
-  if (payload.action === 'set_axiom_config') {
-    return _handleSetAxiomConfig(payload);
-  }
-
-  if (payload.action === 'set_export_config') {
-    return _handleSetExportConfig(payload);
-  }
-
-  if (payload.action === 'axiom_probe') {
-    return _handleAxiomProbe(payload);
-  }
-
-  // gts-dige (AC-9): admin cache-bust for the access-resolution two-sided
-  // cache (src/SPIKE.js's _accessCache* helpers, gts-x9sk DESIGN Part B).
-  // WEBAPP_SECRET-gated by the check above like every route in this block --
-  // an admin who has just changed group membership or folder sharing in the
-  // Admin console/Drive UI can drop the up-to-15-min TTL window on demand,
-  // and it's the operator escape hatch if a cache bug is ever suspected.
-  if (payload.action === 'flush_access_cache') {
-    return _handleFlushAccessCache(payload);
-  }
-
-  // Deployment health-check routes — called by manage-deployments.js after deploy:test.
-  // No testDocId field: GAS holds no script property for any doc ID
-  // (ADR-0006 §4) — the master template ID lives only in local.settings.json.
-  if (payload.action === 'get_test_config') {
-    var props = PropertiesService.getScriptProperties();
-    return _jsonResponse({
-      testSheetId:      props.getProperty('TEST_SHEET_ID')        || '',
-      gasLoggerFolderId: props.getProperty('GAS_LOGGER_FOLDER_ID') || '',
-      webappUrl:        props.getProperty('WEBAPP_URL')           || '',
-      version:          BUILD_INFO.version,
-      // gts-pfyx: non-null when the most recent Axiom ingest POST came back
-      // non-2xx (e.g. dataset column-limit hit) -- lets the test harness
-      // distinguish "event never fired" from "Axiom ingest is broken" instead
-      // of only discovering the latter as an unexplained 60s timeout.
-      axiomIngestDegraded: GasLogger.getAxiomHealth()
-    }, 200);
-  }
-
-  if (payload.action === 'bootstrap') {
-    bootstrap();
-    GasLogger.flush();
-    return _jsonResponse({ ok: true, version: BUILD_INFO.version }, 200);
-  }
-
-  var result;
-  if (payload.action === 'upsert_action_rows') {
-    result = _handleUpsertActionRows(payload);
-  } else if (payload.action === 'sync_action_rows') {
-    result = _handleSyncActionRows(payload);
-  } else if (payload.action === 'sync_document') {
-    result = _handleSyncDocument(payload);
-  } else if (payload.action === 'insert_tracker_table') {
-    result = _handleInsertTrackerTable(payload);
-  } else if (payload.action === 'verify_action_rows') {
-    result = _handleVerifyActionRows(payload);
-  } else if (payload.action === 'mark_doc_not_found') {
-    result = _handleMarkDocNotFound(payload);
-  } else if (payload.action === 'delete_action_row') {
-    result = _handleDeleteActionRow(payload);
-  } else if (payload.action === 'patch_action_status') {
-    result = _handlePatchActionStatus(payload);
-  } else if (payload.action === 'list_importable_actions') {
-    result = _handleListImportableActions(payload);
-  } else if (payload.action === 'forward_action_rows') {
-    result = _handleForwardActionRows(payload);
-  } else {
-    // gts-c7fp: an unrecognized action name that passed the WEBAPP_SECRET gate must fail
-    // loudly, not mutate the bound spreadsheet. This used to be a legacy-POC fallthrough that
-    // appended a row to whatever sheet happened to be active -- a typo'd or not-yet-deployed
-    // action name was silently written as data instead of erroring, and a retried call (the
-    // caller couldn't tell the plain-text 'ok' body from real success) multiplied the damage
-    // 5x per retry. Reject before any sheet write happens.
-    result = _jsonResponse({ ok: false, error: 'unknown action: ' + (payload.action || '(none)') }, 200);
-  }
-
-  GasLogger.flush();
-  return result;
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -976,6 +1084,15 @@ function _handleAxiomProbe(payload) {
   var sentinel = payload.sentinel || '';
   if (!sentinel) {
     return _jsonResponse({ error: 'sentinel required' });
+  }
+  // gts-3y8q (review-260910.md stage route-table): optional forceAxiomFailCount
+  // sets GasLogger's test-only fault-injection counter before logging, so a
+  // caller can force this specific flush() to short-circuit-fail (no real
+  // network call) and observe that the entry is NOT lost -- it stays buffered
+  // and reaches Axiom on a later, unforced flush() instead of being discarded.
+  if (payload.forceAxiomFailCount) {
+    PropertiesService.getScriptProperties().setProperty(
+      '_TEST_FORCE_AXIOM_POST_FAIL_COUNT', String(payload.forceAxiomFailCount));
   }
   GasLogger.log('test.axiom_probe', { sentinel: sentinel });
   var flushOk = GasLogger.flush();
@@ -1165,40 +1282,8 @@ function _extractExistingRowsByGlobalId(data, duplicatesOut) {
   return result;
 }
 
-/**
- * Parses a globalId into its components.
- * globalId format: {docFileId}/ACT-{N} or, for pre-existing rows, {docFileId}/AI-{N}
- * (ADR-0023 rule 2 — AI-N: globalIds remain valid indefinitely and are never rewritten).
- * Returns { docId, N, actionId } where actionId preserves whichever prefix was stored.
- * If the format is unexpected, N is NaN and actionId/docId are empty.
- */
-function parseGlobalId(globalId) {
-  var m = /^(.*)\/(ACT|AI)-(\d+)$/.exec(globalId || '');
-  if (!m) {
-    GasLogger.log('sync.globalId.malformed', { globalId: globalId || '' });
-    return { docId: '', N: NaN, actionId: globalId || '' };
-  }
-  return { docId: m[1], N: parseInt(m[3], 10), actionId: m[2] + '-' + m[3] };
-}
-
-function _extractActionId(globalId) {
-  return parseGlobalId(globalId).actionId;
-}
-
-// Normalizes the soft-return spelling of action text on its way into the
-// sheet: \r, \r\n, and \v all become \n, so a sheet cell holds the same line
-// breaks the author typed with Shift+Enter (gts-dou2). Previously these were
-// collapsed to a single space, because flush could not reinsert a soft return
-// into the doc and a round-tripped \n would have split the paragraph. Flush
-// now converts \n back to U+000B via SyncManager.js's _toSoftReturnText
-// (gts-dr8j), so preserving the break here is round-trip safe.
-// Built on the same _normalizeLineEndings core (SyncManager.js) the scanner
-// uses, so the doc-side and sheet-side notion of a line break stay identical
-// — action text compared across the two surfaces still matches.
-function _normalizeActionText(text) {
-  if (!text) return text;
-  return _normalizeLineEndings(text).trim();
-}
+// parseGlobalId() / _extractActionId() / _normalizeActionText() moved to
+// GlobalId.js (gts-qfd7, review-260910.md stage webapp-util-extract).
 
 function _rowIdentityKey(assigneeEmail, action, status) {
   return [
@@ -1607,7 +1692,47 @@ function _verifyActionRowsCore(payload) {
   };
 }
 
+/**
+ * gts-ywbm test-support route (review-260910.md stage lint-baseline): drives
+ * GasLogger.logError() with a synthetic Error whose message carries a
+ * caller-supplied marker string, flushes, and returns the marker so the
+ * Python test can poll Axiom/the log file (tests/helpers/gas_log.py) for the
+ * flushed entry and assert the marker is ABSENT from it -- logError() is
+ * safe by construction only if this actually holds for a real exception
+ * object, not just by code inspection.
+ *
+ * Payload: { testToken, action: 'verify_logerror_redaction', sensitiveText? }
+ * Response: { ok: true, tag, marker }
+ */
+function _handleVerifyLogErrorRedaction(payload) {
+  var tokenError = _checkTestToken(payload.testToken || '');
+  if (tokenError) return tokenError;
+
+  var marker = payload.sensitiveText || ('logerror-probe-' + Utilities.getUuid());
+  // A second, non-sensitive id -- distinct from `marker` -- so the Python
+  // test can find exactly the entry THIS call produced without a fragile
+  // wall-clock fence: GAS's own clock can read a handful of seconds behind
+  // the test runner's, which starved a tight `after` fence in practice
+  // (review-260910.md stage 3 handoff). Safe to echo back in the response
+  // AND the log payload since it carries no document content.
+  var probeId = Utilities.getUuid();
+  var tag = 'test.logError.redaction';
+  var err = new Error('Exception fetching document content: ' + marker);
+  GasLogger.logError(tag, err, { probe: true, probeId: probeId });
+  GasLogger.flush();
+  return _jsonResponse({ ok: true, tag: tag, marker: marker, probeId: probeId });
+}
+
 function _handleVerifyActionRows(payload) {
+  // Shared by both the testToken-gated dispatch (WebApp.js doPost, before the
+  // WEBAPP_SECRET gate) and the secret-gated add-on path further down doPost
+  // (which never sends testToken) -- only validate the token when one was
+  // actually sent, so the secret path is untouched.
+  if (payload.testToken) {
+    var tokenError = _checkTestToken(payload.testToken);
+    if (tokenError) return tokenError;
+  }
+
   return _jsonResponse(_verifyActionRowsCore(payload));
 }
 
@@ -1622,6 +1747,9 @@ function _handleVerifyActionRows(payload) {
  * Response: { violations: [{ paragraph, issue }], checked_count: number }
  */
 function _handleVerifyChipIntegrity(payload) {
+  var tokenError = _checkTestToken(payload.testToken || '');
+  if (tokenError) return tokenError;
+
   var docId = payload.docId || '';
   if (!docId) return _jsonResponse({ error: 'docId required', violations: [] });
 
@@ -1847,6 +1975,855 @@ function _handleInsertTrackerTable(payload) {
   insertTrackerTable(docId);
   GasLogger.flush();
   return _jsonResponse({ ok: true, docId: docId, result: null });
+}
+
+/**
+ * gc_format_document — GC formatting enforcement over a caller-selected set
+ * of operations (gts-atpv.14; contract §2, amended 2026-09-13 by this bead).
+ * Dual-gated ('secretOrSignedAssertion', WEBAPP_ROUTE_TABLE above): the
+ * add-on-side proxy call carries `secret` (already verified by the
+ * dispatcher before this handler runs); the WebApp-served configurator page
+ * carries `assertion` instead, verified HERE via _resolveDocAccessTier
+ * (gts-atpv.16, doc-scoped — a secret cannot live in a browser, ADR-0032).
+ * Thin proxy otherwise, same shape as _handleSyncDocument/
+ * _handleInsertTrackerTable: payload validation, auth, error envelopes, and
+ * the completion log live here; every rule's actual logic lives in
+ * src/GcFormatRules.js, which this handler calls into.
+ *
+ * Started as a Slice (gts-atpv.2, ADR-0013) that mutated nothing. gts-atpv.3/
+ * .5/.7/.9 wired in the five rule groups; gts-atpv.14 re-partitioned them
+ * behind a required, non-empty `operations` list (contract §2 amendment) —
+ * each group runs only when its operation id is present, in the SAME
+ * relative order the original combined call used (document_styles,
+ * page_setup, structure, format's four sub-steps, report) — a re-partition,
+ * not a behavior change (AC3). ORDER REMAINS LOAD-BEARING when both
+ * `structure` and `format` are requested: classification must run before
+ * strip/lead-in — see _gcFormatApplyClassification's/_gcFormatApplyStrip's
+ * own header comments for why.
+ * `resolvedRange.elements[]` still carries each element's Docs API
+ * startIndex/endIndex AND its text, so the round trip stays checkable by a
+ * human (the menu alert) and by the harness (scripts/call_webapp.py)
+ * independent of whether any rule fired.
+ *
+ * Payload shape:  { secret|assertion, teamId?, action: 'gc_format_document',
+ *                    docId, operations, range, options }
+ *   `operations` — required, non-empty array drawn from the closed set
+ *     ['document_styles','page_setup','structure','format','report']
+ *     (contract §2). No default, ever; absent/empty/unrecognized returns
+ *     {ok:false, error} and mutates nothing (AC1).
+ *   `range` absent  => whole body, front matter excluded (contract §1/§3).
+ *   `range` present => honored as explicit, even across front matter.
+ *     Ignored entirely by document_styles/page_setup/report's Tier-C half
+ *     (AC4) — only structure/format (and report's change-report half) look
+ *     at it.
+ * Response shape: { ok, docId, operations, applied, findings, changeReport,
+ *                    resolvedRange, staleRange, version }
+ *   `operations` echoes back exactly which ids ran (provenance, AC7/gts-atpv.15) —
+ *   a user-selectable subset means two people can "format" one document
+ *   differently, so the result records which operations actually ran.
+ *   Mirrors _handleSyncDocument/_handleInsertTrackerTable's {ok, docId, ...};
+ *   failures are {ok:false, error} — never a bare top-level `error` key
+ *   (the collision review-260910.md/gts-gwyg already paid for once).
+ *   Completion signal: GasLogger 'gcformat.complete' {docId, operations, applied, findingCount}.
+ */
+function _handleGcFormatDocument(payload) {
+  var docId = payload.docId || '';
+  if (!docId) {
+    return _jsonResponse({ ok: false, error: 'docId required' });
+  }
+
+  var validation = _gcFormatValidateOperations(payload.operations);
+  if (!validation.ok) {
+    return _jsonResponse({ ok: false, error: validation.error });
+  }
+
+  // Browser-page callers (no secret) re-verify identity + doc-scoped EDIT
+  // here, every call (R8) — no trust-on-first-use. Add-on-proxy callers
+  // (secret present) already passed the dispatcher's WEBAPP_SECRET gate
+  // above and skip this block entirely.
+  //
+  // Doc-scoped, NOT the team/DocData model (gts-atpv.16): a GC Format
+  // document has no relationship to the Action-Item team/folder concept, so
+  // _resolveDocAccessTier asks Drive directly whether this identity has
+  // EDIT on THIS docId rather than resolving via DocData.teamId ->
+  // TeamData folder walk -> _authorizeDocWrite, which fails closed on any
+  // docId never synced into DocData.
+  if (!payload.secret && payload.assertion) {
+    var identity = _getIdentity();
+    var resolved = _resolveDocAccessTier(payload.assertion, docId);
+    if (!resolved.verified || resolved.tier !== 'EDIT') {
+      var authOutcome = !resolved.verified ? 'rejected-unverified' : 'rejected-doc-scope';
+      GasLogger.log('gcformat.auth', { eu: identity.eu, au: resolved.email, docId: docId, outcome: authOutcome });
+      GasLogger.flush();
+      return _jsonResponse({ ok: false, error: 'unauthorized: ' + authOutcome });
+    }
+  }
+
+  return _jsonResponse(_gcFormatExecute(docId, validation, payload.range, payload.options));
+}
+
+/**
+ * The rule-dispatch core of gc_format_document, split out of the handler above
+ * (gts-atpv.17) so a second route can run exactly the same operations without a
+ * second copy of the dispatch. Everything caller-shaped — docId presence,
+ * `operations` validation, the browser-caller identity gate, and the
+ * TextOutput envelope — stays in _handleGcFormatDocument; everything
+ * document-shaped is here. Nothing about the behaviour changed in the split:
+ * the operation branches, their order, their error strings, the AC6 save and
+ * the 'gcformat.complete' log are byte-for-byte what the handler ran before.
+ *
+ * Returns a PLAIN OBJECT, never a TextOutput — its two callers wrap it
+ * differently (_handleGcFormatDocument in _jsonResponse; _handleGcFormatRunStage
+ * nests it under `result`).
+ *
+ * @param {string} docId
+ * @param {{set:Object<string,boolean>, list:Array<string>}} validation  the
+ *        already-validated operations (_gcFormatValidateOperations's success shape).
+ * @param {?Object} range    contract §3 descriptor, or absent for whole body.
+ * @param {?Object} options  {dryRun}.
+ * @param {Array<string>=} saveOperations  what to persist as the document's
+ *        "last saved" set (AC6), when that differs from the operations this
+ *        call ran. Defaults to validation.list. gc_format_run_stage passes the
+ *        user's WHOLE selection here: the saved set answers "what was this
+ *        document formatted with", and a staged run's answer is the selection,
+ *        not whichever subset happened to be in the final stage. Without this
+ *        a four-stage run would leave the document recorded as formatted with
+ *        only 'format,report' — under-reporting it in the "Applied last run"
+ *        tags and, worse, silently narrowing what "Re-apply (GC)" re-runs.
+ * @param {Object=} sharedDoc  gts-v4d7: a Docs.Documents.get() result the
+ *        CALLER already fetched and wants every stage of a multi-stage run to
+ *        share, instead of this function fetching its own copy. Passed by
+ *        _handleGcFormatRun (single-invocation collapse) across its internal
+ *        stage loop — the whole point of that route is ONE
+ *        Docs.Documents.get for the entire run, not one per stage. Omitted by
+ *        every other caller (gc_format_document, gc_format_run_stage), which
+ *        keep fetching their own doc exactly as before — no behavior change
+ *        for either of those routes.
+ * @param {function(Object)=} onRuleApplied  gts-v4d7: called with a
+ *        `{ruleId: count}` fragment immediately after each rule group's
+ *        batchUpdate is built (whether or not dryRun), so a caller running
+ *        multiple rule groups in one invocation can publish live progress
+ *        between them. No-op default — gc_format_document/gc_format_run_stage
+ *        don't pass one and see no behavior change.
+ * @param {boolean=} skipSave  gts-v4d7: when true, skip the AC6 persistence
+ *        call even on a real (non-dryRun) success. _handleGcFormatRun passes
+ *        true for every internal stage but the last — the value being saved
+ *        (saveOperations || validation.list, always the caller's WHOLE
+ *        selection) is identical on every stage, so persisting it after each
+ *        of 3-4 internal stages instead of once is pure waste, not a
+ *        different outcome. gc_format_document/gc_format_run_stage never
+ *        pass this — unchanged.
+ * @return {Object} the gc_format_document response body (ok true or false).
+ */
+function _gcFormatExecute(docId, validation, range, options, saveOperations, sharedDoc, onRuleApplied, skipSave) {
+  var ops      = validation.set;
+  var progress = onRuleApplied || function () {};
+
+  var doc = sharedDoc;
+  if (!doc) {
+    try {
+      doc = Docs.Documents.get(docId);
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'document not readable: ' + err.message });
+    }
+  }
+
+  var resolvedRange;
+  try {
+    resolvedRange = _gcFormatResolveRange(doc, range);
+  } catch (err) {
+    GasLogger.logError('gcformat.error', err, { docId: docId });
+    GasLogger.flush();
+    return ({ ok: false, error: err.message });
+  }
+
+  _gcFormatDebugLogSelection(doc, docId, range);
+
+  var dryRun   = !!(options && options.dryRun);
+  var applied  = {};
+  var findings = [];
+
+  // gts-atpv.49 (owner live-review finding, 2026-09-21): if `docStatus` is
+  // requested alongside `format` in the SAME call, the direct-formatting
+  // strip (below) normalizes foregroundColor to black before the Doc Status
+  // scan would otherwise run -- blinding it to the very color-markup findings
+  // it exists to report. Capture the full multi-tab snapshot the scan needs
+  // UP FRONT, before any mutating operation in this call touches the source
+  // tabs, so Doc Status always reports this call's PRE-mutation markup state
+  // regardless of which other operations are bundled into the same request.
+  //
+  // wantDocStatus (owner live-review finding, 2026-09-21, second pass):
+  // `format` is "apply formatting to the whole document" from the operator's
+  // point of view -- the Doc Format Status report is now generated on every
+  // `format` run, not only when a caller explicitly opts in via
+  // options.docStatus. Explicit options.docStatus still works standalone
+  // (e.g. a `report`-only call) for callers that want the index refreshed
+  // without reformatting. Missing "Doc Format Status" tab is a soft no-op
+  // (_gcFormatBuildDocStatusReport returns {ok:false, reason}), never a
+  // failure of the format call itself.
+  var wantDocStatus   = !!(ops.format || (options && options.docStatus === true));
+  var docStatusApiDoc = null;
+  if (wantDocStatus) {
+    try {
+      docStatusApiDoc = withGasRetry('GcFormatRules._gcFormatExecute:docStatusPreFetch', function () {
+        return Docs.Documents.get(docId, { includeTabsContent: true });
+      });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'Doc Status tab pre-fetch failed: ' + err.message });
+    }
+  }
+
+  // `document_styles` -- named-style definitions (rules 3/4/4a/4b/5/6a/7/8,
+  // contract §1). Whole-document, ignores the resolved range entirely (no
+  // rule in this group is paragraph-level).
+  if (ops.document_styles) {
+    try {
+      var styleResult = _gcFormatApplyDocumentStyles(doc, docId, dryRun);
+      _gcFmtMergeApplied(applied, styleResult.applied);
+      findings = findings.concat(styleResult.findings);
+      progress(styleResult.applied);
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'document_styles enforcement failed: ' + err.message });
+    }
+  }
+
+  // `page_setup` -- margins + footer pagination (rules 2/9, contract §1).
+  // Whole-document; spec's "Front matter exclusion" is explicit these are
+  // NOT subject to the exclusion.
+  if (ops.page_setup) {
+    try {
+      var pageResult = _gcFormatApplyPageSetup(doc, docId, dryRun);
+      _gcFmtMergeApplied(applied, pageResult.applied);
+      findings = findings.concat(pageResult.findings);
+      progress(pageResult.applied);
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'page_setup enforcement failed: ' + err.message });
+    }
+
+    // gts-atpv.27 -- TOC entry spacing. Grouped with page_setup, not `format`:
+    // like margins/footer pagination above, this is a targeted exception to
+    // the front-matter exclusion rather than a range-scoped `format` rule
+    // (_gcFormatApplyTocSpacing's own header explains the carve-out).
+    try {
+      var tocResult = _gcFormatApplyTocSpacing(doc, docId, range, dryRun);
+      applied['toc_spacing'] = tocResult.applied;
+      progress({ toc_spacing: tocResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'TOC spacing enforcement failed: ' + err.message });
+    }
+  }
+
+  // `structure` -- heading classification (rule 6/6a/6b, contract §1) over
+  // the resolved range. ORDER IS LOAD-BEARING relative to `format` below:
+  // this must run BEFORE any strip/lead-in call -- see
+  // _gcFormatApplyClassification's own header comment for why (the size
+  // fallback reads direct formatting the strip would remove, and a
+  // Policy/Procedure pattern must win over the lead-in bolding it could also
+  // match).
+  if (ops.structure) {
+    try {
+      var classifyResult = _gcFormatApplyClassification(doc, docId, range, dryRun);
+      applied['6'] = classifyResult.applied;
+      progress({ '6': classifyResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'heading classification failed: ' + err.message });
+    }
+  }
+
+  // `format` -- lead-in/strip/list-spacing/cleanup over the resolved range
+  // (contract §1, rules 8a/8b + the direct-formatting strip + blank-
+  // paragraph cleanup). ORDER IS LOAD-BEARING among these four (this bead's
+  // own note, GcFormatRules.js's function headers repeat it at each call
+  // site): strip runs BEFORE the lead-in bolding (otherwise the lead-in's
+  // own bold run gets stripped in the same pass). List spacing and cleanup
+  // have no ordering dependency on the others and run last.
+  var stripped = [];
+  if (ops.format) {
+    try {
+      var stripResult = _gcFormatApplyStrip(doc, docId, range, dryRun);
+      applied['strip'] = stripResult.applied;
+      stripped         = stripResult.stripped;
+      progress({ strip: stripResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'direct-formatting strip failed: ' + err.message });
+    }
+
+    try {
+      var leadInResult = _gcFormatApplyLeadIns(doc, docId, range, dryRun);
+      applied['8a'] = leadInResult.applied;
+      progress({ '8a': leadInResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'bold lead-in failed: ' + err.message });
+    }
+
+    try {
+      var listResult = _gcFormatApplyListSpacing(doc, docId, range, dryRun);
+      applied['8b'] = listResult.applied;
+      progress({ '8b': listResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'numbered-list spacing failed: ' + err.message });
+    }
+
+    try {
+      var cleanupResult = _gcFormatApplyCleanup(doc, docId, range, dryRun);
+      applied['cleanup'] = cleanupResult.applied;
+      // gts-atpv.31: section-terminal candidates are preserved, never deleted -- surfaced as
+      // findings (same shape rule 9's "not enforced" disposition uses) rather than dropped from
+      // the count. See _gcFormatApplyCleanup's own header for why this exclusion is permanent.
+      findings = findings.concat(cleanupResult.findings || []);
+      progress({ cleanup: cleanupResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'blank-paragraph cleanup failed: ' + err.message });
+    }
+
+    // gts-atpv.25 -- Policy Statement paragraph (boxed-paragraph structural
+    // match, contract §8). No ordering dependency on strip/lead-in/list-
+    // spacing/cleanup above: the gts-atpv.25 carve-out in _gcFormatApplyStrip
+    // means the two rules never assert the same field, so this can run
+    // anywhere in the `format` block.
+    try {
+      var policyResult = _gcFormatApplyPolicyStatement(doc, docId, range, dryRun);
+      applied['policy'] = policyResult.applied;
+      progress({ policy: policyResult.applied });
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'Policy Statement paragraph failed: ' + err.message });
+    }
+  }
+
+  // `report` -- Tier C audits (rules 10/11/11a, whole document) + the
+  // strip's change report (range-scoped; empty unless `format` also ran
+  // this same call -- the report documents what THIS call did, not a
+  // hypothetical). Nothing here mutates: it reads the same `doc` snapshot
+  // already in hand.
+  var changeReport = [];
+  var docStatus    = null;
+  if (ops.report) {
+    try {
+      findings     = findings.concat(_gcFormatBuildTierCReport(doc));
+      changeReport = _gcFormatBuildChangeReport(stripped);
+      progress({}); // no rule-count delta (report never mutates) — signals "report stage reached"
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'Tier C report failed: ' + err.message });
+    }
+  }
+
+  // Doc Format Status tab (gts-atpv.49) -- the one path in this function
+  // that writes outside the resolved range, and only to the separate
+  // "Doc Format Status" tab, never the source tabs. Independent of
+  // `ops.report`: gated on `wantDocStatus` above (any `format` call, or an
+  // explicit options.docStatus opt-in) so it runs whether or not the Tier C
+  // checkboxes were also selected -- the section-level content findings
+  // (color/strikethrough/comments/broken links) it interleaves are scanned
+  // directly off docStatusApiDoc, not off the `findings` list above.
+  if (wantDocStatus) {
+    try {
+      docStatus = _gcFormatBuildDocStatusReport(docId, dryRun, docStatusApiDoc);
+    } catch (err) {
+      GasLogger.logError('gcformat.error', err, { docId: docId });
+      GasLogger.flush();
+      return ({ ok: false, error: 'Doc Format Status tab report failed: ' + err.message });
+    }
+  }
+
+  // Persist this call's operations as the document's "last saved" set
+  // (AC6) -- a real mutation call only, never dryRun. "Re-apply (GC)"
+  // (gc_format_get_saved_operations) reads this back; the configurator page
+  // submitting a new selection overwrites it, exactly like clicking Format
+  // (GC)… again would. See _gcFormatSaveOperations's own header for why this
+  // is a Drive file property, not literally PropertiesService.getDocumentProperties()
+  // (contract §4 amendment note).
+  if (!dryRun && !skipSave) {
+    _gcFormatSaveOperations(docId, saveOperations || validation.list);
+  }
+
+  GasLogger.log('gcformat.complete', {
+    docId:             docId,
+    operations:        validation.list,
+    applied:           applied,
+    findingCount:      findings.length,
+    docStatusWritten:  docStatus ? docStatus.written : undefined
+  });
+  GasLogger.flush();
+
+  return ({
+    ok:            true,
+    docId:         docId,
+    operations:    validation.list,
+    applied:       applied,
+    findings:      findings,
+    changeReport:  changeReport,
+    docStatus:     docStatus,
+    resolvedRange: resolvedRange,
+    staleRange:    resolvedRange.staleRange,
+    version:       BUILD_INFO.version
+  });
+}
+
+/**
+ * gc_format_get_saved_operations — WEBAPP_SECRET-gated read of a document's
+ * last-saved GC Format operations set (gts-atpv.14). Backs the add-on-side
+ * "Re-apply (GC)" entry points (GcFormat.js): the add-on cannot itself read
+ * the Drive file property (see _gcFormatLoadSavedOperations's header), so it
+ * asks this route, then calls gc_format_document with the returned list —
+ * gc_format_document's own `operations` requirement (AC1) is never relaxed
+ * by this route; an empty result here means "nothing saved yet," which the
+ * add-on surfaces as "use Format (GC)… first," not as a default operation set.
+ *
+ * Payload shape:  { secret, action: 'gc_format_get_saved_operations', docId }
+ * Response shape: { ok, docId, operations }  -- operations: [] if none saved.
+ */
+function _handleGcFormatGetSavedOperations(payload) {
+  var docId = payload.docId || '';
+  if (!docId) {
+    return _jsonResponse({ ok: false, error: 'docId required' });
+  }
+  return _jsonResponse({ ok: true, docId: docId, operations: _gcFormatLoadSavedOperations(docId) });
+}
+
+/**
+ * gc_format_get_dialog_context — WEBAPP_SECRET-gated read backing the classic
+ * Docs menu's self-contained GC Format dialog (gts-atpv.17,
+ * src/GcFormatDialog.html via GcFormat.js's gcFmtDialogGetContext).
+ *
+ * WHY THIS EXISTS RATHER THAN THE DIALOG READING _GC_FORMAT_OPERATION_CATALOG
+ * DIRECTLY: the dialog's HTML and its google.script.run handlers are add-on-
+ * bound code, which runs at the MARKETPLACE-PINNED deployment version
+ * (ADR-0030). A catalog read from there would be as stale as the pin, and
+ * adding a sixth formatting operation would once again need an Application
+ * Configuration bump — the exact churn ADR-0032 closed off. Fetching the
+ * catalog over the add-on→WebApp proxy reads it from the clasp-repointed,
+ * over-the-wire-verified TEST/PROD deployment instead, so the dialog renders
+ * whatever operations the CURRENT build defines.
+ *
+ * The sibling of this route is gc_format_get_context (below), which serves the
+ * same catalog to the browser-page surface over the signed-assertion gate;
+ * this one serves the add-on surface over WEBAPP_SECRET. Response shape is
+ * deliberately the same {ok, docId, ...} envelope every other route here uses
+ * — never a bare top-level `error` key.
+ *
+ * Payload shape:  { secret, action: 'gc_format_get_dialog_context', docId }
+ * Response shape: { ok, docId, operations, pickerRows, pickerGroups, savedOperations, ruleLabels, version }
+ *   `operations`      — the full catalog [{id,label,desc,rangeScoped}] (engine's five ops;
+ *                       kept for callers/tests still reading the flat shape).
+ *   `pickerRows`      — (gts-atpv.28) [{id,group,operations,ruleIds,label,desc,locked?,
+ *                       scopeTag?,hazard?}] the outcome-grouped checkbox rows the dialog
+ *                       renders. The dialog derives the request's `operations` as the union of
+ *                       every CHECKED row's own `operations` — it never picks operations itself.
+ *   `pickerGroups`    — (gts-atpv.28) [{id,label,note}] in display order, keyed by pickerRows'
+ *                       `group`.
+ *   `savedOperations` — ids from this document's last real (non-dryRun) run,
+ *                       pre-checked by the dialog; [] when never configured.
+ *   `ruleLabels`      — (gts-v4d7) {ruleId: phrase} for every rule id the `applied`/
+ *                       `findings` shapes can carry (_GC_FORMAT_RULE_LABELS, GcFormatRules.js),
+ *                       so the dialog's per-rule LIVE PROGRESS list (during a run) renders a
+ *                       human phrase instead of a bare rule id — same ADR-0032 "read it from
+ *                       the current deployment, never hardcode it in add-on-bound code"
+ *                       reasoning as `operations` above.
+ */
+function _handleGcFormatGetDialogContext(payload) {
+  var docId = payload.docId || '';
+  if (!docId) {
+    return _jsonResponse({ ok: false, error: 'docId required' });
+  }
+  return _jsonResponse({
+    ok:              true,
+    docId:           docId,
+    operations:      _GC_FORMAT_OPERATION_CATALOG,
+    pickerRows:      _GC_FORMAT_PICKER_ROWS,
+    pickerGroups:    _GC_FORMAT_PICKER_GROUPS,
+    savedOperations: _gcFormatLoadSavedOperations(docId),
+    ruleLabels:      _GC_FORMAT_RULE_LABELS,
+    version:         BUILD_INFO.version
+  });
+}
+
+/**
+ * gc_format_run_stage — one stage of a multi-operation GC Format run
+ * (gts-atpv.17). Backs the classic-menu dialog's progress UI, which calls it
+ * with stageIndex 0, 1, 2… until stageIndex + 1 === totalStages.
+ *
+ * Dual-gated ('secretOrSignedAssertion', WEBAPP_ROUTE_TABLE above; widened
+ * from WEBAPP_SECRET-only by gts-atpv.18): the add-on-side proxy call
+ * (GcFormat.js's gcFmtDialogRunStage) carries `secret`, already verified by
+ * the dispatcher before this handler runs; the WebApp-served configurator
+ * page (static-portal/src/gcformat.html) carries `assertion` instead,
+ * verified HERE via _resolveDocAccessTier exactly like
+ * _handleGcFormatDocument does — see that handler's own comment for why this
+ * is doc-scoped rather than the team/DocData model. Before gts-atpv.18 the
+ * configurator page could not reach this route at all (a browser-held secret
+ * is not a secret, ADR-0032) and instead called gc_format_document once per
+ * stage directly, which meant every stage's own AC6 persistence overwrote the
+ * previous stage's — the LAST stage's operations were left as the document's
+ * whole recorded set. This route already passes the caller's WHOLE selection
+ * as `saveOperations` (below), which is exactly the fix.
+ *
+ * The stage PLAN is computed here, not by the caller
+ * (_gcFormatBuildRunStages, GcFormatRules.js), for the same pinning reason
+ * gc_format_get_dialog_context exists: the ordering constraints between
+ * operations (structure before format; format+report inseparable) are part of
+ * the current build's knowledge, and neither caller may carry its own copy of
+ * them — gts-atpv.18 retires static-portal/src/gcformat.html's mirrored copy
+ * of buildRunStages in favor of this route's `stages` response field, the
+ * same way the classic-menu dialog already does.
+ *
+ * Each stage is a separate call so the user sees progress and so no single
+ * request has to carry every operation; the actual work is delegated to
+ * _gcFormatExecute, the SAME core gc_format_document runs (no second copy of
+ * the rule dispatch), which means each stage re-fetches the live document and
+ * therefore sees what the previous stage persisted.
+ *
+ * Payload shape:  { secret|assertion, action: 'gc_format_run_stage', docId,
+ *                    operations, stageIndex, range?, options? }
+ * Response shape: { ok, docId, stageIndex, totalStages, stages, stage, result }
+ *   `stages` — [{id,label}] for the whole plan, so the caller can draw every
+ *              row up front from the first response.
+ *   `result` — the gc_format_document response body for THIS stage's
+ *              operations; its own `ok:false` is surfaced by the caller as a
+ *              failed stage, distinct from this envelope's `ok:false` (a
+ *              malformed request).
+ *   Completion signal: GasLogger 'gcformat.complete' per stage, exactly as the
+ *   single-call route emits — plus 'gcformat.stage' {docId, stageIndex,
+ *   totalStages, stage, dryRun} for the run's own shape.
+ */
+function _handleGcFormatRunStage(payload) {
+  var docId = payload.docId || '';
+  if (!docId) {
+    return _jsonResponse({ ok: false, error: 'docId required' });
+  }
+
+  var validation = _gcFormatValidateOperations(payload.operations);
+  if (!validation.ok) {
+    return _jsonResponse({ ok: false, error: validation.error });
+  }
+
+  // Browser-page callers (no secret) re-verify identity + doc-scoped EDIT
+  // here, every call (R8) — no trust-on-first-use. Add-on-proxy callers
+  // (secret present) already passed the dispatcher's WEBAPP_SECRET gate
+  // above and skip this block entirely. Same check as
+  // _handleGcFormatDocument (gts-atpv.16), doc-scoped rather than
+  // team/DocData-scoped for the same reason.
+  if (!payload.secret && payload.assertion) {
+    var runStageIdentity = _getIdentity();
+    var runStageResolved = _resolveDocAccessTier(payload.assertion, docId);
+    if (!runStageResolved.verified || runStageResolved.tier !== 'EDIT') {
+      var runStageOutcome = !runStageResolved.verified ? 'rejected-unverified' : 'rejected-doc-scope';
+      GasLogger.log('gcformat.auth', {
+        eu: runStageIdentity.eu, au: runStageResolved.email, docId: docId, outcome: runStageOutcome
+      });
+      GasLogger.flush();
+      return _jsonResponse({ ok: false, error: 'unauthorized: ' + runStageOutcome });
+    }
+  }
+
+  var stages = _gcFormatBuildRunStages(validation.list);
+  if (!stages.length) {
+    return _jsonResponse({ ok: false, error: 'operations produced no runnable stage' });
+  }
+
+  var stageIndex = Number(payload.stageIndex);
+  if (!(stageIndex >= 0) || stageIndex >= stages.length || Math.floor(stageIndex) !== stageIndex) {
+    return _jsonResponse({
+      ok: false,
+      error: 'stageIndex out of range: ' + payload.stageIndex + ' (plan has ' + stages.length + ' stage(s))'
+    });
+  }
+
+  var stage  = stages[stageIndex];
+  var dryRun = !!(payload.options && payload.options.dryRun);
+
+  GasLogger.log('gcformat.stage', {
+    docId:       docId,
+    stageIndex:  stageIndex,
+    totalStages: stages.length,
+    stage:       stage.id,
+    dryRun:      dryRun
+  });
+
+  // Re-validated rather than passed through: stage.ops is a SUBSET of the
+  // caller's list, and _gcFormatExecute's contract is an already-validated
+  // {set, list} pair. Cheap, and it keeps the "no unvalidated ids ever reach
+  // the rule dispatch" rule true on this path too (AC1).
+  var stageValidation = _gcFormatValidateOperations(stage.ops);
+
+  var labels = [];
+  for (var i = 0; i < stages.length; i++) labels.push({ id: stages[i].id, label: stages[i].label });
+
+  return _jsonResponse({
+    ok:          true,
+    docId:       docId,
+    stageIndex:  stageIndex,
+    totalStages: stages.length,
+    stages:      labels,
+    stage:       { id: stage.id, label: stage.label, ops: stage.ops },
+    // validation.list (the user's whole selection), not stage.ops, is what gets persisted
+    // as this document's saved set — see _gcFormatExecute's saveOperations parameter.
+    result:      _gcFormatExecute(docId, stageValidation, payload.range, payload.options, validation.list)
+  });
+}
+
+/**
+ * GC Format progress cache key + TTL (gts-v4d7). Keyed on the caller's opId (the same
+ * correlation id _callWebAppProxy already threads through every add-on-bound call via
+ * GasLogger.getParentOp()/getCurrentOp() — no new id scheme). TTL comfortably covers a
+ * whole-document run at the observed ~26-30s/stage cost (contract's own measured numbers)
+ * plus polling slack; CacheService.getScriptCache()'s own ceiling is 21600s (6h), so 600s is
+ * nowhere near it.
+ */
+var _GC_FORMAT_PROGRESS_TTL_S = 600;
+function _gcFormatProgressCacheKey(opId) { return 'gcFormatProgress:' + opId; }
+
+/**
+ * gc_format_run — WEBAPP_SECRET-gated, the WHOLE multi-operation GC Format run in ONE
+ * invocation (gts-v4d7, collapsing the four-round-trip gc_format_run_stage flow the
+ * classic-menu dialog used). Measured motivation: per-stage server time was FLAT at 26-30s
+ * regardless of work done — the cost is per-invocation overhead + Docs.Documents.get(docId)
+ * fetching the WHOLE document body every time, not the rule work itself — so four round trips
+ * imposed a ~2-minute floor on any document and four independent chances to hit the GAS
+ * echo-page transport failure gts-bl4e/gts-0mo0 already had to mitigate.
+ *
+ * ONE Docs.Documents.get for the whole run, shared across every internal stage
+ * (_gcFormatBuildRunStages remains the SINGLE authority on ordering — this handler does not
+ * re-decide it). Because there is now only one fetch, a later stage no longer sees an earlier
+ * stage's persisted mutation via a fresh re-fetch the way gc_format_run_stage's per-call
+ * Docs.Documents.get used to guarantee; the one rule that actually depends on that
+ * (_gcFormatApplyLeadIns' "never bold a lead-in on a heading" check, rule 8a, reading a
+ * namedStyleType _gcFormatApplyClassification's `structure` stage just decided) is handled by
+ * having classification forward-propagate its own write into the shared in-memory snapshot
+ * (_gcFormatApplyClassification, GcFormatRules.js) — audited: no other rule pair has this
+ * dependency (strip's removal of direct textStyle.fontSize happens in the LATER `format`
+ * stage, after `structure`'s own read of it already completed; cleanup's index-shifting
+ * DeleteContentRangeRequest already runs last within `format`, unchanged).
+ *
+ * Per-rule progress (the second half of this bead): after each rule group's batchUpdate is
+ * built (_gcFormatExecute's `onRuleApplied` callback), this handler publishes a JSON snapshot
+ * to CacheService.getScriptCache() keyed by opId — `{opId, docId, stageIndex, totalStages,
+ * stages, ruleProgress, operations, done, ok, error, failedStage}`. This does double duty
+ * exactly as designed: live progress for whoever polls it, AND a durable record of which
+ * rules actually applied if the invocation dies mid-run (Apps Script execution-time limit, an
+ * uncaught exception, the user closing the dialog) — the LAST snapshot written before a crash
+ * is still sitting in the cache with everything that finished. On a stage failure this handler
+ * itself returns the same partial record in its response body (`applied`/`findings` populated
+ * with everything that succeeded before the failing stage, not an all-or-nothing envelope) —
+ * see the dialog's renderFailure, which must render "these rules completed, these did not"
+ * rather than the old "Nothing was changed by this stage" message.
+ *
+ * How progress is READ (gts-v4d7 A1 finding — see the bead's own probe note): [FILLED IN
+ * BELOW, keep in sync with GcFormat.js's poll wiring].
+ *
+ * Payload shape:  { secret, action: 'gc_format_run', docId, operations, range?, options?, opId? }
+ * Response shape (success): the same {ok:true, docId, operations, applied, findings,
+ *   resolvedRange, staleRange, version} contract §2 documents for gc_format_document, plus
+ *   `stages` (the plan, for a client that wants to render the same stage list the old
+ *   per-stage flow drew) and `opId` (so a caller that generated its own progress key can
+ *   confirm it matches).
+ * Response shape (failure, i.e. one internal stage's own ok:false): {ok:false, error,
+ *   failedStage, stages, applied, findings, operations, opId} — the partial record above,
+ *   never a bare {ok:false,error} the way a single-operation failure was allowed to be.
+ */
+function _handleGcFormatRun(payload) {
+  var docId = payload.docId || '';
+  if (!docId) {
+    return _jsonResponse({ ok: false, error: 'docId required' });
+  }
+
+  var validation = _gcFormatValidateOperations(payload.operations);
+  if (!validation.ok) {
+    return _jsonResponse({ ok: false, error: validation.error });
+  }
+
+  var stages = _gcFormatBuildRunStages(validation.list);
+  if (!stages.length) {
+    return _jsonResponse({ ok: false, error: 'operations produced no runnable stage' });
+  }
+
+  var opId   = payload.opId || Utilities.getUuid();
+  var dryRun = !!(payload.options && payload.options.dryRun);
+  var cache  = CacheService.getScriptCache();
+  var cacheKey = _gcFormatProgressCacheKey(opId);
+
+  var labels = [];
+  for (var i = 0; i < stages.length; i++) labels.push({ id: stages[i].id, label: stages[i].label });
+
+  var mergedApplied  = {};
+  var mergedFindings = [];
+  var mergedOps      = [];
+
+  function publish(stageIndex, done, failure) {
+    var snapshot = {
+      opId:        opId,
+      docId:       docId,
+      stageIndex:  stageIndex,
+      totalStages: stages.length,
+      stages:      labels,
+      ruleProgress: mergedApplied,
+      operations:  mergedOps,
+      done:        !!done,
+      ok:          !failure,
+      error:       failure ? failure.error : undefined,
+      failedStage: failure ? failure.stageId : undefined
+    };
+    try { cache.put(cacheKey, JSON.stringify(snapshot), _GC_FORMAT_PROGRESS_TTL_S); } catch (e) {
+      // Best-effort — a cache outage must not fail the run itself, only its progress UI.
+      GasLogger.logError('gcformat.error', e, { docId: docId, context: 'progress-publish' });
+    }
+  }
+
+  publish(-1, false, null); // nothing run yet — lets an immediate first poll see a real record
+
+  var doc;
+  try {
+    doc = Docs.Documents.get(docId);
+  } catch (err) {
+    GasLogger.logError('gcformat.error', err, { docId: docId });
+    GasLogger.flush();
+    var unreadableFailure = { error: 'document not readable: ' + err.message, stageId: null };
+    publish(-1, true, unreadableFailure);
+    return _jsonResponse({ ok: false, error: unreadableFailure.error, opId: opId });
+  }
+
+  var stageResult;
+  for (var s = 0; s < stages.length; s++) {
+    var stage           = stages[s];
+    var stageValidation = _gcFormatValidateOperations(stage.ops);
+    var isLastStage     = (s === stages.length - 1);
+
+    GasLogger.log('gcformat.stage', {
+      docId: docId, stageIndex: s, totalStages: stages.length, stage: stage.id, dryRun: dryRun
+    });
+
+    stageResult = _gcFormatExecute(
+      docId, stageValidation, payload.range, payload.options, validation.list,
+      doc, // shared snapshot — one Docs.Documents.get for the whole run
+      function (delta) {
+        for (var k in delta) { if (Object.prototype.hasOwnProperty.call(delta, k)) mergedApplied[k] = delta[k]; }
+        publish(s, false, null);
+      },
+      !isLastStage // skipSave — persist the AC6 selection once, after the last stage
+    );
+
+    if (stageResult.ok !== true) {
+      var failure = { error: stageResult.error, stageId: stage.id };
+      publish(s, true, failure);
+      GasLogger.log('gcformat.run.partial_failure', {
+        docId: docId, failedStage: stage.id, applied: mergedApplied, error: stageResult.error, opId: opId
+      });
+      GasLogger.flush();
+      return _jsonResponse({
+        ok:          false,
+        error:       stageResult.error,
+        docId:       docId,
+        failedStage: stage.id,
+        stages:      labels,
+        applied:     mergedApplied,
+        findings:    mergedFindings,
+        operations:  mergedOps,
+        opId:        opId
+      });
+    }
+
+    var stageOps = stageResult.operations || stage.ops;
+    for (var oi = 0; oi < stageOps.length; oi++) mergedOps.push(stageOps[oi]);
+    mergedFindings = mergedFindings.concat(stageResult.findings || []);
+    publish(s, isLastStage, null);
+  }
+
+  GasLogger.log('gcformat.run.complete', {
+    docId: docId, operations: validation.list, applied: mergedApplied,
+    findingCount: mergedFindings.length, opId: opId
+  });
+  GasLogger.flush();
+
+  return _jsonResponse({
+    ok:            true,
+    docId:         docId,
+    operations:    validation.list,
+    applied:       mergedApplied,
+    findings:      mergedFindings,
+    stages:        labels,
+    resolvedRange: stageResult.resolvedRange,
+    staleRange:    stageResult.staleRange,
+    version:       BUILD_INFO.version,
+    opId:          opId
+  });
+}
+
+/**
+ * gc_format_get_context — signed-assertion-gated read backing the GC Format
+ * configurator page (static-portal/src/gcformat.html, gts-atpv.14). Tier is
+ * resolved doc-scoped (gts-atpv.16, _resolveDocAccessTier) -- NOT via the
+ * team/DocData model _handleGetDocumentActions (DocView.js) uses: a GC
+ * Format document has no relationship to the Action-Item team/folder
+ * concept, and that model fails closed on any docId never synced into
+ * DocData even when the caller has ordinary Drive EDIT on the document
+ * itself. Re-verifies the caller's tier fresh on every call (R8), and never
+ * leaks document content -- only the metadata the page needs to render (doc
+ * name, current tier, previously saved operations). VIEW tier is enough to
+ * load the page (so a viewer can see what would run); EDIT tier is enforced
+ * separately, inside gc_format_document itself, when the page actually
+ * submits.
+ *
+ * `operations` (gts-atpv.17) is the same _GC_FORMAT_OPERATION_CATALOG the
+ * classic-menu dialog reads via gc_format_get_dialog_context. The page used to
+ * carry its own hand-maintained copy of the labels/descriptions with a comment
+ * asking the next editor to keep it in sync with the server enum; serving it
+ * from here instead means a new operation is one server-side catalog entry and
+ * no client edit at all. Returned regardless of tier — it is the public shape
+ * of the capability, not document-derived content.
+ *
+ * Payload shape:  { assertion, action: 'gc_format_get_context', docId }
+ * Response shape: { ok, docId, tier, docName, docUrl, operations, pickerRows, pickerGroups,
+ *                    ruleLabels, savedOperations }
+ *   `pickerRows`/`pickerGroups`/`ruleLabels` — (gts-atpv.28) same outcome-grouped picker
+ *   catalog served to the classic-menu dialog (gc_format_get_dialog_context) — see that
+ *   route's docstring for field shapes. Kept identical between the two surfaces so a new row
+ *   is one server-side edit (GcFormatRules.js), never a per-surface one (ADR-0032).
+ */
+function _handleGcFormatGetContext(payload) {
+  var assertion = payload.assertion || '';
+  var docId     = payload.docId     || '';
+
+  var docDataRow = docId ? _readDocDataRow(_openActionSheetSpreadsheet(), docId) : null;
+  var resolved    = _resolveDocAccessTier(assertion, docId);
+
+  GasLogger.log('gcformat.context', { sub: resolved.sub, tier: resolved.tier, docId: docId });
+  GasLogger.flush();
+
+  return _jsonResponse({
+    ok:              true,
+    docId:           docId,
+    tier:            resolved.tier,
+    docName:         docDataRow ? (docDataRow.docName || '') : '',
+    docUrl:          docId ? ('https://docs.google.com/document/d/' + encodeURIComponent(docId) + '/edit') : '',
+    operations:      _GC_FORMAT_OPERATION_CATALOG,
+    pickerRows:      _GC_FORMAT_PICKER_ROWS,
+    pickerGroups:    _GC_FORMAT_PICKER_GROUPS,
+    ruleLabels:      _GC_FORMAT_RULE_LABELS,
+    savedOperations: resolved.tier !== 'NONE' ? _gcFormatLoadSavedOperations(docId) : []
+  }, 200);
 }
 
 /**
@@ -2739,6 +3716,31 @@ function _handleDumpRawDocsApi(payload) {
   return _jsonResponse({ ok: true, docId: docId, document: document });
 }
 
+/**
+ * Raw Drive comments dump (testToken-gated) — sibling to dump_raw_docs_api,
+ * for diagnosing the Doc Format Status tab's comment-anchoring match
+ * (gts-atpv.49/.51/.53). Returns getDriveComments_'s own shape verbatim
+ * (Procedure-Exporter.js), including each comment's quoted_text, so a
+ * mismatch between a comment's quote and the live document text can be
+ * inspected directly instead of guessed at from aggregate counts. Read-only.
+ *
+ * Payload: { action:'dump_drive_comments', testToken, docId }
+ * Response: { ok, docId, comments, diagnostics } | { error }
+ */
+function _handleDumpDriveComments(payload) {
+  var tokenError = _checkTestToken(payload.testToken || '');
+  if (tokenError) return tokenError;
+
+  var docId = payload.docId || '';
+  if (!docId) return _jsonResponse({ error: 'docId required' });
+
+  var out = { diagnostics: {} };
+  var comments = getDriveComments_(docId, out);
+  GasLogger.log('test.dump_drive_comments', { docId: docId, count: comments.length });
+  GasLogger.flush();
+  return _jsonResponse({ ok: true, docId: docId, comments: comments, diagnostics: out.diagnostics });
+}
+
 // ---------------------------------------------------------------------------
 // export_document_json handler  (testToken-gated, gts-2glm)
 // ---------------------------------------------------------------------------
@@ -2791,6 +3793,233 @@ function _handleExportDocumentJson(payload) {
     return _jsonResponse(response);
   } catch (ex) {
     GasLogger.log('test.export_document_json.error', { docId: docId, msg: ex.message });
+    return _jsonResponse({ error: ex.message });
+  }
+}
+
+/**
+ * import_fixture_docx handler (gts-atpv.41).
+ *
+ * Converts a committed .docx fixture (e.g.
+ * tests/fixtures/gcformat/gc-master.docx) into a native Google Doc with no
+ * human step, replacing the manual "upload to Drive, open, let it convert"
+ * procedure gts-atpv.35 documented in docs/OPERATIONS.md.
+ *
+ * Payload: { action:'import_fixture_docx', testToken, docxBase64, name,
+ *   folderId? (default: Drive root) }
+ * Response: { ok: true, docId, mimeType } | { error }
+ *
+ * CONVERSION ROUTE (owner decision, 2026-09-20): Drive v3's
+ * DriveV3.Files.create(resource, mediaBlob) with the resource's mimeType set
+ * to the native-Doc target -- v3 converts implicitly when the requested
+ * metadata mimeType differs from the uploaded media's mimeType, no separate
+ * "convert" flag exists or is needed in v3. Drive v2's
+ * Files.insert(..., {convert:true}) was considered and rejected: v2's
+ * `convert` parameter has been progressively deprecated across the Drive API
+ * and its current behaviour in the GAS advanced service is not something to
+ * build fixture tooling on. Do not "simplify" this back onto v2.
+ *
+ * SELF-VERIFICATION (AC3, replaces the twin [TST] gts-atpv.43 that the owner
+ * closed instead of filing): Drive will silently open a .docx in the Docs
+ * editor's "Office editing mode" and leave the file's mimeType as
+ * application/vnd.openxmlformats-officedocument.wordprocessingml.document --
+ * that is NOT a native Google Doc, DocumentApp.openById() throws on it, and
+ * the difference is invisible in the Docs UI. So this handler re-reads the
+ * mimeType Drive actually recorded (a fresh DriveV3.Files.get call, not just
+ * trusting the create() response) and throws a named
+ * FixtureDocxConversionError unless it is exactly
+ * application/vnd.google-apps.document. That makes a conversion failure
+ * unskippable and diagnosable at the point of cause instead of surfacing much
+ * later as a confusing DocumentApp.openById() exception in an unrelated test.
+ *
+ * NO-LEAK IMPORT (AC5): re-running this route with the same name/folderId
+ * (e.g. re-importing after a corpus.py change) trashes any existing file of
+ * that name in the target folder first, the same DriveApp
+ * .setTrashed(true) idiom TestFixtures.js's trash_doc case and
+ * _handleJourneySession's end-of-session cleanup already use -- so repeated
+ * imports replace the fixture Doc instead of accumulating orphans.
+ */
+// Shared by _handleImportFixtureDocx and _handleCloneFixtureDoc (gts-atpv.36)
+// -- see that bead's comment for why the two routes take the same bytes-in
+// shape but differ on trash-sweep/naming policy.
+var FIXTURE_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+var FIXTURE_GDOC_MIME = 'application/vnd.google-apps.document';
+
+/**
+ * Resolves the Drive folder a fixture-upload route should create its file
+ * in: the explicit folderId if given, else the TEST_SHEET_ID's own parent
+ * folder (the harness convention every fixture doc follows -- see
+ * _handleListTestDocs / clone_doc_with_test_id). NEVER falls back to
+ * DriveApp.getRootFolder(): these routes run as USER_DEPLOYING against a
+ * real person's Drive, so a root default risks colliding with (or, for the
+ * import route's trash-sweep case, destroying) an unrelated personal file.
+ * Returns { folder } or { error } -- callers wrap the error in _jsonResponse.
+ */
+function _resolveFixtureFolder(explicitFolderId, routeLabel) {
+  if (explicitFolderId) {
+    return { folder: DriveApp.getFolderById(explicitFolderId) };
+  }
+  var sheetId = PropertiesService.getScriptProperties().getProperty('TEST_SHEET_ID');
+  if (!sheetId) {
+    return {
+      error: routeLabel + ': no folderId given and TEST_SHEET_ID is unset -- refusing to ' +
+             'default to Drive root.'
+    };
+  }
+  var parents = DriveApp.getFileById(sheetId).getParents();
+  if (!parents.hasNext()) {
+    return {
+      error: routeLabel + ': TEST_SHEET_ID ' + sheetId + ' has no parent folder -- ' +
+             'refusing to default to Drive root.'
+    };
+  }
+  return { folder: parents.next() };
+}
+
+/**
+ * Uploads base64-encoded .docx bytes into `folder` as `name`, requesting
+ * Drive v3 convert it to a native Google Doc on create, then re-reads the
+ * mimeType Drive actually recorded and throws a named
+ * FixtureDocxConversionError unless it is exactly FIXTURE_GDOC_MIME.
+ *
+ * CONVERSION ROUTE (owner decision, 2026-09-20): Drive v3's
+ * DriveV3.Files.create(resource, mediaBlob) with the resource's mimeType set
+ * to the native-Doc target -- v3 converts implicitly when the requested
+ * metadata mimeType differs from the uploaded media's mimeType, no separate
+ * "convert" flag exists or is needed in v3. Drive v2's
+ * Files.insert(..., {convert:true}) was considered and rejected: v2's
+ * `convert` parameter has been progressively deprecated across the Drive API
+ * and its current behaviour in the GAS advanced service is not something to
+ * build fixture tooling on. Do not "simplify" this back onto v2.
+ *
+ * SELF-VERIFICATION: Drive will silently open a .docx in the Docs editor's
+ * "Office editing mode" and leave the file's mimeType as
+ * FIXTURE_DOCX_MIME -- that is NOT a native Google Doc, DocumentApp
+ * .openById() throws on it, and the difference is invisible in the Docs UI.
+ * So this re-reads the mimeType Drive actually recorded (a fresh
+ * DriveV3.Files.get call, not just trusting the create() response) rather
+ * than trusting create()'s own response.
+ *
+ * @return {{docId: string, mimeType: string}}
+ */
+function _uploadAndConvertFixtureDocx(docxBase64, name, folder) {
+  var bytes = Utilities.base64Decode(docxBase64);
+  var blob  = Utilities.newBlob(bytes, FIXTURE_DOCX_MIME, name);
+
+  var created = DriveV3.Files.create(
+    { name: name, parents: [folder.getId()], mimeType: FIXTURE_GDOC_MIME },
+    blob,
+    // supportsAllDrives: DriveApp resolves a Shared Drive folder
+    // transparently, but Drive v3 rejects a shared-drive parent with a bare
+    // 'File not found: <folderId>' unless this flag is set -- observed
+    // exactly that against this project's TEST folder, 2026-09-20. The
+    // misleading error names the PARENT, not the file being created.
+    { fields: 'id,mimeType,name', supportsAllDrives: true }
+  );
+
+  var verify = DriveV3.Files.get(created.id, { fields: 'mimeType', supportsAllDrives: true });
+  if (verify.mimeType !== FIXTURE_GDOC_MIME) {
+    var err = new Error(
+      'FixtureDocxConversionError: expected mimeType ' +
+      FIXTURE_GDOC_MIME + ' but Drive recorded ' + verify.mimeType +
+      ' for docId ' + created.id +
+      ' -- the .docx likely opened in Office editing mode instead of converting to a native Doc.'
+    );
+    err.name = 'FixtureDocxConversionError';
+    throw err;
+  }
+
+  return { docId: created.id, mimeType: verify.mimeType };
+}
+
+function _handleImportFixtureDocx(payload) {
+  var tokenError = _checkTestToken(payload.testToken || '');
+  if (tokenError) return tokenError;
+
+  var docxBase64 = payload.docxBase64 || '';
+  var name = payload.name || '';
+  if (!docxBase64) return _jsonResponse({ error: 'docxBase64 required' });
+  if (!name) return _jsonResponse({ error: 'name required' });
+
+  try {
+    var resolved = _resolveFixtureFolder(payload.folderId, 'import_fixture_docx');
+    if (resolved.error) return _jsonResponse({ error: resolved.error });
+    var folder = resolved.folder;
+
+    // Replace, don't accumulate -- see NO-LEAK IMPORT above. Scoped to the
+    // resolved fixture folder, which the guard above guarantees is never
+    // Drive root.
+    var existing = folder.getFilesByName(name);
+    while (existing.hasNext()) {
+      existing.next().setTrashed(true);
+    }
+
+    var created = _uploadAndConvertFixtureDocx(docxBase64, name, folder);
+
+    return _jsonResponse({ ok: true, docId: created.docId, mimeType: created.mimeType });
+  } catch (ex) {
+    GasLogger.log('test.import_fixture_docx.error', { name: name, msg: ex.message });
+    return _jsonResponse({ error: ex.message });
+  }
+}
+
+/**
+ * clone_fixture_doc handler (gts-atpv.36).
+ *
+ * DECISION (bd comment, gts-atpv.36, 2026-09-21): the bead's original
+ * pre-code contract described a Drive-copy keyed on a fixtureDocId, which
+ * contradicts the later AMENDED note (upload-and-convert from committed
+ * .docx bytes) -- GAS cannot read the repo's local .docx bytes itself, so
+ * an upload-and-convert route must take the bytes, not a Drive id. This
+ * handler shares _resolveFixtureFolder/_uploadAndConvertFixtureDocx with
+ * _handleImportFixtureDocx above but differs in exactly two ways:
+ *   1. No name-matched trash sweep -- every call gets a fresh
+ *      _testDocSuffix()-suffixed name (src/TestFixtures.js:64, the same
+ *      uniqueness helper used across this codebase) so N calls produce N
+ *      distinct clones. This is run-isolation, not accumulation-as-leak:
+ *      each test run's clone is independently trashed via
+ *      end_journey_session (see ScenarioSession.from_fixture_doc /
+ *      _deferred_trash on the Python side).
+ *   2. sourceId is a caller-supplied label (e.g. the fixture's filename or
+ *      sha256) carried into the fixture.clone log tag's sourceDocId field
+ *      for correlation -- there is no real Drive source id in this design,
+ *      since the "source" is local .docx bytes, not an existing Drive file.
+ *
+ * Payload: { action: 'clone_fixture_doc', testToken, docxBase64, name,
+ *   sourceId? }
+ * Response: { ok: true, docId, mimeType } | { error }
+ * (Matches _handleImportFixtureDocx's response shape exactly.)
+ *
+ * Per gts-bvap (Axiom ingest 403 as of 2026-09-17), nothing here depends on
+ * the fixture.clone log event reaching Axiom -- the JSON response below is
+ * the completion oracle (AC5).
+ */
+function _handleCloneFixtureDoc(payload) {
+  var tokenError = _checkTestToken(payload.testToken || '');
+  if (tokenError) return tokenError;
+
+  var docxBase64 = payload.docxBase64 || '';
+  var name = payload.name || '';
+  if (!docxBase64) return _jsonResponse({ error: 'docxBase64 required' });
+  if (!name) return _jsonResponse({ error: 'name required' });
+
+  // Fresh, distinct name per call -- see DECISION above. Built before the
+  // try block so it is available in the catch's error log even if folder
+  // resolution or upload fails.
+  var cloneName = name + '-' + _testDocSuffix();
+
+  try {
+    var resolved = _resolveFixtureFolder(payload.folderId, 'clone_fixture_doc');
+    if (resolved.error) return _jsonResponse({ error: resolved.error });
+
+    var created = _uploadAndConvertFixtureDocx(docxBase64, cloneName, resolved.folder);
+
+    GasLogger.log('fixture.clone', { sourceDocId: payload.sourceId || name, docId: created.docId });
+    GasLogger.flush();
+
+    return _jsonResponse({ ok: true, docId: created.docId, mimeType: created.mimeType });
+  } catch (ex) {
+    GasLogger.log('test.clone_fixture_doc.error', { name: cloneName, msg: ex.message });
     return _jsonResponse({ error: ex.message });
   }
 }
@@ -3441,20 +4670,5 @@ function _extractDocNameFromFormula(formula) {
   return m ? m[1] : '';
 }
 
-function _extractDocIdFromString(s) {
-  if (!s) return '';
-  var m = s.match(/(?:\/d\/|[?&]id=)([a-zA-Z0-9_-]+)/);
-  return m ? m[1] : '';
-}
-
-function _escapeQuotes(s) {
-  // Google Sheets formula strings use "" to escape a literal double-quote, not \".
-  return String(s).replace(/"/g, '""');
-}
-
-function _jsonResponse(obj) {
-  obj.serverVersion = BUILD_INFO.version;
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+// _extractDocIdFromString() moved to Util.js (gts-ks25, NUUTS Phase 6 design §F row F1).
+// _escapeQuotes() / _jsonResponse() moved to Util.js (gts-qfd7, review-260910.md stage webapp-util-extract).

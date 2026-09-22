@@ -55,6 +55,14 @@
         {
           "label": "Export JSON + PDF Snapshot",
           "runFunction": "onDocumentExportAndPdfMenu"
+        },
+        {
+          "label": "Format (GC)…",
+          "runFunction": "onGcFormatUniversalAction"
+        },
+        {
+          "label": "Re-apply (GC)",
+          "runFunction": "onGcFormatReapplyUniversalAction"
         }
       ]
     },

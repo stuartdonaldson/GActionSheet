@@ -151,6 +151,18 @@ function _buildTopButtonsSection() {
           .setAltText('Insert or refresh the status tracker table at the top of this document.')
           .setOnClickAction(_buildCardAction('onInsertTrackerTable'))
       )
+      .addButton(
+        CardService.newTextButton()
+          .setText('Format (GC)…')
+          .setAltText('Open the GC Format configurator to choose which formatting rules to run.')
+          .setOnClickAction(_buildCardAction('onGcFormatCard'))
+      )
+      .addButton(
+        CardService.newTextButton()
+          .setText('Re-apply (GC)')
+          .setAltText('Re-run this document\'s last saved GC Format operation set.')
+          .setOnClickAction(_buildCardAction('onGcFormatReapplyCard'))
+      )
   );
 }
 
@@ -1010,6 +1022,79 @@ function sidebarDeleteAction(globalId, docId) {
 }
 
 /**
+ * Routes known to be safe to retry after a lost (non-JSON) reply, because
+ * re-running the request against an already-executed call is a no-op or
+ * converges to the same state rather than re-applying a mutation a second
+ * time. _callWebAppProxy is shared by every add-on-bound proxy call
+ * (mutating and read-only alike, gts-8f3q); a route earns a place here only
+ * once its handler has actually been checked — do not add one on the
+ * assumption that "it's just a proxy" makes retry safe.
+ *
+ *   gc_format_document / gc_format_run_stage / gc_format_run — docs/interfaces/gc-format.md
+ *     §Idempotency: "Re-running the whole transform must produce no further
+ *     batchUpdate diff on a second pass" / "ENFORCED". All three routes share the
+ *     same rule engine (src/GcFormatRules.js) via _gcFormatExecute; gc_format_run_stage
+ *     runs it in slices, gc_format_run (gts-v4d7) runs every slice in one invocation
+ *     over a shared document snapshot — same per-rule idempotency guarantee, just fewer
+ *     Docs.Documents.get calls.
+ *   gc_format_get_saved_operations / gc_format_get_dialog_context — read-only
+ *     (no Drive/Doc mutation in either handler), so a retry can only re-read.
+ *   sync_document — MenuHandler.js's own doc comment labels "Document Sync"
+ *     idempotent; syncDocument() (SyncManager.js) converges sheet<->doc state
+ *     under its own per-doc lock (_acquireDocSyncLock) rather than appending.
+ *   insert_tracker_table — TrackerTable.js's insertTrackerTable() compares the
+ *     rendered table to the desired rows first and no-ops (`tracker.skip` log)
+ *     when they already match; a retry after a completed run is a same-input
+ *     no-op, not a duplicate insert.
+ *   patch_action_status — _handlePatchActionStatus (WebApp.js) unconditionally
+ *     SETS Status/Date Modified for (globalId, newStatus); re-sending the same
+ *     pair writes the same state again, not an increment.
+ *   delete_action_row — _handleDeleteActionRow (WebApp.js) looks the row up by
+ *     globalId first; a retry after a completed delete finds nothing and
+ *     returns {deleted:0}, not an error.
+ *
+ * NOT listed (and therefore never retried by this helper): anything reached
+ * only via MenuHandler.js's generic `_menuProxyAction(action, ...)` pass-
+ * through with an action not in this table, and any future route added to
+ * WEBAPP_ROUTE_TABLE without being checked against this list first.
+ */
+var _WEBAPP_PROXY_RETRYABLE_ACTIONS = {
+  gc_format_document:             true,
+  gc_format_run_stage:            true,
+  gc_format_run:                  true,
+  gc_format_get_saved_operations: true,
+  gc_format_get_dialog_context:   true,
+  sync_document:                  true,
+  insert_tracker_table:           true,
+  patch_action_status:            true,
+  delete_action_row:              true
+};
+
+// Mirrors scripts/call_webapp.py's call() and static-portal/src/gcformat.html's
+// postJson() — same bound (5 attempts) and backoff (3s/6s/12s/24s, exponential
+// off a 3000ms base) for the same failure signature (a non-JSON /exec reply,
+// documented there as a redirect-replayed-as-GET routing quirk, not a fixed
+// post-deploy propagation window). Kept in one place so the three retry
+// policies mirroring each other don't drift into three different numbers.
+var _WEBAPP_PROXY_RETRY_ATTEMPTS = 5;
+var _WEBAPP_PROXY_RETRY_BASE_MS  = 3000;
+
+/**
+ * True when a non-200 response body is recognizably a Google OAuth/account
+ * interstitial page, not our own WebApp's response (gts-atpv.55, owner
+ * decision 2026-09-22). Confirmed live: a `gc_format_run` HTTP 404 whose body
+ * began `<!DOCTYPE html>...window['ppConfig'] = {...}` — `ppConfig` is a
+ * marker Google's own generated account/consent-chooser HTML carries, never
+ * anything this project's error pages emit. Deliberately narrow (exact known
+ * marker, not a loose "contains 'google'" heuristic) — a false positive here
+ * means retrying a request that might have actually reached and mutated
+ * through our route, the exact risk _callWebAppProxy's docstring warns about.
+ */
+function _looksLikeOAuthInterstitial(bodyText) {
+  return (bodyText || '').indexOf("ppConfig") !== -1;
+}
+
+/**
  * Calls a WEBAPP_SECRET-gated Web App route from the add-on binding (ADR-0012's
  * two-layer auth: OAuth Bearer for GAS's own HTTP gate, WEBAPP_SECRET in the
  * payload for application auth), so a state-mutating add-on entry point's actual
@@ -1017,23 +1102,51 @@ function sidebarDeleteAction(globalId, docId) {
  * revision, never the (possibly stale) Marketplace-pinned binding executing this
  * call (ADR-0030, knowledge-base/adr/0030-addon-entry-points-proxy-through-webapp.md).
  *
- * Returns the parsed JSON response body, or null on any failure (missing
- * WEBAPP_URL, thrown UrlFetchApp exception, non-200, or a non-JSON body) — the
- * caller decides how to surface that (toast/alert); this helper only logs it
- * under errorTag so it isn't silently swallowed.
+ * On success, returns the parsed JSON response body (whatever shape the route
+ * itself returns, e.g. {ok:true, ...} or a route-specific error envelope like
+ * {ok:false, error} — that case is passed through unchanged, this helper does
+ * not touch it). On a TRANSPORT failure (nothing about the route's own logic
+ * ran, or ran but its answer was lost) this helper never returns null — every
+ * caller already tests `resp.ok !== true`, so a synthesized failure envelope
+ * is drop-in compatible — and instead returns one of:
+ *   { ok:false, error, transportState:'unreachable' } — missing WEBAPP_URL, a
+ *     thrown UrlFetchApp exception, or a non-200: the route did not run.
+ *   { ok:false, error, transportState:'unknown' } — the POST got a 200 back
+ *     but the body was never valid JSON (echo-page routing quirk) across every
+ *     retry attempt: for a route in _WEBAPP_PROXY_RETRYABLE_ACTIONS this means
+ *     the underlying handler may well have run and the reply was simply lost;
+ *     for a non-retried route it means exactly one such reply was lost. Either
+ *     way, whether the route's own side effects happened is UNKNOWN, not "no".
+ * Retries (bounded, _WEBAPP_PROXY_RETRY_ATTEMPTS/_WEBAPP_PROXY_RETRY_BASE_MS)
+ * happen on the non-JSON-body case, and — as of gts-atpv.55, owner decision
+ * 2026-09-22 — on a non-200 whose body is recognizably a Google OAuth/
+ * account interstitial page (`_looksLikeOAuthInterstitial`), for an action
+ * listed in _WEBAPP_PROXY_RETRYABLE_ACTIONS. Seeing the request through once
+ * already risks re-running a mutation, so an unlisted action still gets
+ * exactly one attempt regardless of either signature. A thrown exception or
+ * a missing WEBAPP_URL is never retried. Any OTHER non-200 (our own route's
+ * real error page, a genuine 404/500) is also never retried — the
+ * OAuth-interstitial carve-out exists specifically because that signature
+ * means Google intercepted the request BEFORE it ever reached our doPost
+ * handler (confirmed live: a 404 whose body was Google's own
+ * `window['ppConfig']` consent-page HTML, not one of our error pages) — so,
+ * unlike a real non-200 from our own code, there is no risk the underlying
+ * route already ran; retrying is exactly as safe as the echo-page case this
+ * function already retries.
  *
  * @param {string} action    Web App `action` field (e.g. 'patch_action_status').
  * @param {Object} payload   Action-specific fields merged into the request body.
  * @param {string} errorTag  GasLogger tag for a failed call.
- * @return {Object|null}
+ * @return {Object}
  */
 function _callWebAppProxy(action, payload, errorTag) {
   var webAppUrl = getWebAppUrl();
   var secret    = PropertiesService.getScriptProperties().getProperty('WEBAPP_SECRET');
+  var docId     = (payload && payload.docId) || undefined;
 
   if (!webAppUrl) {
-    GasLogger.log(errorTag, { msg: 'WEBAPP_URL not set', action: action });
-    return null;
+    GasLogger.log(errorTag, { msg: 'WEBAPP_URL not set', action: action, docId: docId });
+    return { ok: false, error: 'Could not reach the Web App service.', transportState: 'unreachable' };
   }
 
   var body = {
@@ -1045,31 +1158,82 @@ function _callWebAppProxy(action, payload, errorTag) {
   };
   for (var k in payload) body[k] = payload[k];
 
-  var oauthToken = ScriptApp.getOAuthToken();
-  var resp;
-  try {
-    resp = UrlFetchApp.fetch(webAppUrl, {
-      method:             'post',
-      contentType:        'application/json',
-      muteHttpExceptions: true,
-      headers:            { 'Authorization': 'Bearer ' + oauthToken },
-      payload:            JSON.stringify(body)
-    });
-  } catch (e) {
-    GasLogger.log(errorTag, { msg: action + ' UrlFetchApp threw: ' + e.message, action: action });
-    return null;
-  }
+  var oauthToken  = ScriptApp.getOAuthToken();
+  var maxAttempts = _WEBAPP_PROXY_RETRYABLE_ACTIONS[action] ? _WEBAPP_PROXY_RETRY_ATTEMPTS : 1;
 
-  if (resp.getResponseCode() !== 200) {
-    GasLogger.log(errorTag, { msg: action + ' HTTP ' + resp.getResponseCode(), action: action });
-    return null;
-  }
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    var resp;
+    try {
+      resp = UrlFetchApp.fetch(webAppUrl, {
+        method:             'post',
+        contentType:        'application/json',
+        muteHttpExceptions: true,
+        headers:            { 'Authorization': 'Bearer ' + oauthToken },
+        payload:            JSON.stringify(body)
+      });
+    } catch (e) {
+      // logError(), not log({msg: ...e.message}): a thrown UrlFetchApp exception can embed
+      // the request/response payload in its message text (same class of leak as gts-gwyg's
+      // exportError incident, see GasLogger.js module docstring) -- errorName/errorKeyword
+      // are the safe, structurally-guaranteed-content-free substitute.
+      GasLogger.logError(errorTag, e, {
+        msg: action + ' UrlFetchApp threw', action: action, docId: docId,
+        attempt: attempt, maxAttempts: maxAttempts
+      });
+      return { ok: false, error: 'Could not reach the Web App service.', transportState: 'unreachable' };
+    }
 
-  try {
-    return JSON.parse(resp.getContentText());
-  } catch (e) {
-    GasLogger.log(errorTag, { msg: action + ' non-JSON response: ' + e.message, action: action });
-    return null;
+    if (resp.getResponseCode() !== 200) {
+      var nonOkBody     = resp.getContentText();
+      var isInterstitial = _looksLikeOAuthInterstitial(nonOkBody);
+      GasLogger.log(errorTag, {
+        msg:        action + ' HTTP ' + resp.getResponseCode() +
+                    (isInterstitial ? ' (oauth interstitial' + (attempt < maxAttempts ? ', retrying' : ', attempts exhausted') + ')' : ''),
+        action:     action,
+        docId:      docId,
+        httpStatus: resp.getResponseCode(),
+        attempt:    attempt,
+        maxAttempts: maxAttempts,
+        oauthInterstitial: isInterstitial,
+        // first 200 chars only, same cap this project already uses for other WebApp-response
+        // diagnostic logging (SyncManager.js/TrackerTable.js) -- this is the WebApp's own error
+        // page (e.g. an Apps Script HTML error/consent page), never Doc/Drive content.
+        body:       nonOkBody.substring(0, 200)
+      });
+      // gts-atpv.55: retry ONLY the OAuth-interstitial signature -- see this
+      // function's docstring for why that specific case is safe to retry
+      // (the request never reached our route) while every other non-200
+      // still fails fast on the first attempt.
+      if (isInterstitial && attempt < maxAttempts) {
+        Utilities.sleep(_WEBAPP_PROXY_RETRY_BASE_MS * Math.pow(2, attempt - 1));
+        continue;
+      }
+      return { ok: false, error: 'The Web App service returned an unexpected HTTP status.', transportState: 'unreachable' };
+    }
+
+    try {
+      return JSON.parse(resp.getContentText());
+    } catch (_parseErr) {
+      if (attempt < maxAttempts) {
+        GasLogger.log(errorTag, {
+          msg: action + ' non-JSON response, retrying (' + attempt + '/' + maxAttempts + ')',
+          action: action, docId: docId, attempt: attempt, maxAttempts: maxAttempts,
+          body: resp.getContentText().substring(0, 200)
+        });
+        Utilities.sleep(_WEBAPP_PROXY_RETRY_BASE_MS * Math.pow(2, attempt - 1));
+        continue;
+      }
+      GasLogger.log(errorTag, {
+        msg: action + ' non-JSON response after ' + maxAttempts + ' attempt(s)',
+        action: action, docId: docId, attempt: attempt, maxAttempts: maxAttempts,
+        body: resp.getContentText().substring(0, 200)
+      });
+      return {
+        ok:             false,
+        error:          'The Web App service ran, but its reply could not be read.',
+        transportState: 'unknown'
+      };
+    }
   }
 }
 
@@ -1080,9 +1244,11 @@ function _callWebAppProxy(action, payload, errorTag) {
  */
 function _patchActionStatus(globalId, newStatus) {
   // Response shape is {patched:0|1} (or {error,patched:0}), not {ok:true} — a
-  // null return here already means _callWebAppProxy logged the failure
-  // (missing WEBAPP_URL / thrown fetch / non-200 / non-JSON); nothing further
-  // to check on success.
+  // transport failure here already means _callWebAppProxy logged it (missing
+  // WEBAPP_URL / thrown fetch / non-200 / non-JSON exhausted its retries) and
+  // returned its own {ok:false,...} envelope; nothing further to check on
+  // success. This route is in _WEBAPP_PROXY_RETRYABLE_ACTIONS, so a single
+  // lost reply is retried before that envelope is ever returned.
   _callWebAppProxy('patch_action_status', { globalId: globalId, newStatus: newStatus }, 'sidebar.patch.error');
 }
 

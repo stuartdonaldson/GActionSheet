@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GC Format — outcome-grouped picker (MOCKUP B)</title>
+<!--
+  MOCKUP B — gts-atpv.28 pre-implementation review artifact. Not production code.
+
+  Variant A (gc-format-checkbox-picker.html) groups checkboxes by the engine's five
+  `operations`. This variant groups them by WHAT THE USER SEES CHANGE, and derives the
+  `operations` array + run order from the selection instead of asking the user to think in
+  engine stages. The derived-request panel at the bottom is live: it shows the exact
+  `operations` list and stage plan this selection would produce.
+
+  Two deliberate deviations from variant A, both flagged in the UI and needing owner sign-off:
+   1. The direct-formatting strip is NOT user-togglable. It is the mechanism that makes rules
+      3/5/7/8 take effect (contract §1, rule 5: "Governs by then stripping direct run
+      overrides"), not an independent rule.
+   2. Rule 8's spec wording "Double-spaced between paragraphs" is not used verbatim — it is
+      `spaceBelow: 12pt`, i.e. space AFTER a paragraph, which next to rule 7's
+      "Single-spaced within a paragraph" reads as a contradiction. Spec wording is kept
+      visible as provenance on every row (the rule-id chips and the "spec wording" toggle).
+-->
+<style>
+  :root {
+    --bg:#fff; --fg:#202124; --muted:#5f6368; --faint:#9aa0a6;
+    --line:#e0e0e0; --line-soft:#e8eaed; --panel:#fbfcfe;
+    --accent:#1a73e8; --ok-fg:#0d652d; --ok-bg:#e6f4ea; --ok-line:#b7e1c4;
+    --warn-bg:#fef7e0; --warn-line:#f2d888; --warn-fg:#7a5b00;
+    --red-fg:#a50e0e; --red-bg:#fce8e6; --red-line:#f5c4c0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:#1f1f1f; --fg:#e8eaed; --muted:#9aa0a6; --faint:#7a7f85;
+      --line:#3c4043; --line-soft:#2f3134; --panel:#26282b;
+      --accent:#8ab4f8; --ok-fg:#81c995; --ok-bg:#1e3226; --ok-line:#34613f;
+      --warn-bg:#332b12; --warn-line:#5c4c19; --warn-fg:#f6d47a;
+      --red-fg:#f28b82; --red-bg:#3b2320; --red-line:#5c3733;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:#1f1f1f; --fg:#e8eaed; --muted:#9aa0a6; --faint:#7a7f85;
+    --line:#3c4043; --line-soft:#2f3134; --panel:#26282b;
+    --accent:#8ab4f8; --ok-fg:#81c995; --ok-bg:#1e3226; --ok-line:#34613f;
+    --warn-bg:#332b12; --warn-line:#5c4c19; --warn-fg:#f6d47a;
+    --red-fg:#f28b82; --red-bg:#3b2320; --red-line:#5c3733;
+  }
+
+  body {
+    font-family: Arial, Helvetica, sans-serif; font-size:13px; color:var(--fg);
+    background:var(--bg); margin:0; padding:16px; padding-bottom:34px;
+  }
+  .wrap { max-width:600px; margin:0 auto; }
+  h1 { font-size:15px; margin:0 0 2px; }
+  p.sub { color:var(--muted); margin:0 0 12px; line-height:1.45; }
+  a { color:var(--accent); }
+
+  .mockbar {
+    border:1px dashed var(--warn-line); background:var(--warn-bg); color:var(--warn-fg);
+    border-radius:6px; padding:7px 10px; margin:0 0 14px; font-size:12px; line-height:1.5;
+  }
+
+  .sec { margin-bottom:14px; }
+  .sec > h2 {
+    font-size:12px; margin:0 0 6px; color:var(--muted); font-weight:bold;
+    text-transform:uppercase; letter-spacing:.04em;
+    display:flex; align-items:baseline; gap:8px;
+  }
+  .sec > h2 .scope { font-weight:normal; text-transform:none; letter-spacing:0; }
+
+  ul.rows { list-style:none; margin:0; padding:0; }
+  .row {
+    display:flex; gap:9px; align-items:baseline;
+    padding:7px 10px; margin-bottom:5px;
+    border:1px solid var(--line); border-radius:7px; background:var(--panel);
+  }
+  .row:hover { border-color:var(--accent); }
+  .row input { flex:none; position:relative; top:2px; }
+  .row .body { flex:1 1 auto; min-width:0; }
+  .row label { cursor:pointer; display:block; }
+  .row .det { color:var(--muted); font-size:11.5px; margin-top:2px; line-height:1.4; }
+  .row.locked { background:var(--bg); border-style:dashed; }
+  .row.locked input { opacity:.5; }
+  .row.proposed label { color:var(--muted); }
+
+  .chips { flex:none; display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; max-width:44%; }
+  .chip {
+    font-size:10.5px; padding:1px 7px; border-radius:999px; white-space:nowrap;
+    border:1px solid var(--line); color:var(--muted); background:var(--bg);
+    font-family:"Roboto Mono",Consolas,monospace;
+  }
+  .chip.k { font-family:inherit; }
+  .chip.warn { color:var(--warn-fg); background:var(--warn-bg); border-color:var(--warn-line); }
+  .chip.danger { color:var(--red-fg); background:var(--red-bg); border-color:var(--red-line); }
+  .chip.proposed { border-style:dashed; }
+  .chip.ok { color:var(--ok-fg); background:var(--ok-bg); border-color:var(--ok-line); }
+
+  .spec { display:none; color:var(--faint); font-size:11px; margin-top:3px; font-style:italic; }
+  body.showspec .spec { display:block; }
+
+  .actions { margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .actions .spacer { margin-left:auto; }
+  .actions .selectall { color:var(--muted); display:flex; align-items:center; gap:5px; }
+  button {
+    font-size:.95rem; padding:9px 15px; border:none; border-radius:6px;
+    background:var(--accent); color:#fff; cursor:pointer; font-family:inherit;
+  }
+  button:disabled { background:var(--line); color:var(--faint); cursor:default; }
+  button.secondary { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
+
+  details.preview { margin-top:16px; border-top:1px solid var(--line-soft); padding-top:10px; }
+  details.preview summary { cursor:pointer; color:var(--accent); font-size:12px; }
+  .panel { margin-top:10px; padding:11px 13px; border-radius:8px; border:1px solid var(--line); background:var(--bg); }
+  .panel h3 { font-size:12px; margin:0 0 6px; }
+  code.wire {
+    display:block; font-family:"Roboto Mono",Consolas,monospace; font-size:11.5px;
+    color:var(--fg); background:var(--panel); border:1px solid var(--line-soft);
+    border-radius:5px; padding:7px 9px; margin:0 0 10px; overflow-x:auto; white-space:pre;
+  }
+  ul.plain { list-style:none; margin:0 0 8px; padding:0; }
+  ul.plain li { display:flex; align-items:baseline; gap:8px; padding:3px 0; font-size:12px; color:var(--muted); }
+  #ruleEcho { list-style:none; margin:0; padding:8px 0 0; border-top:1px solid var(--line-soft); }
+  #ruleEcho li { display:flex; align-items:baseline; gap:8px; padding:2px 0; font-size:12px; color:var(--muted); }
+  #ruleEcho .ruleLabel { flex:1 1 auto; min-width:0; }
+  #ruleEcho .ruleCount { flex:none; font-variant-numeric:tabular-nums; color:var(--fg); font-weight:bold; min-width:1.4em; text-align:right; }
+  .empty { color:var(--faint); font-size:12px; }
+
+  footer.ver {
+    position:fixed; bottom:0; left:0; right:0; padding:4px 16px; font-size:.72rem;
+    color:var(--faint); background:var(--panel); border-top:1px solid var(--line-soft); text-align:right;
+  }
+  @media (max-width:480px) { .chips { max-width:100%; justify-content:flex-start; } .row { flex-wrap:wrap; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="mockbar">
+    <b>MOCKUP B — outcome grouping.</b> Compare with
+    <a href="gc-format-checkbox-picker.html">variant A (engine grouping)</a>.
+    Rows are grouped by what you see change; the <code>operations</code> array and stage order
+    are <i>derived</i> at the bottom. Rule-id chips keep every row traceable to
+    <code>_GC_FORMAT_RULE_LABELS</code>. Nothing calls the server.
+  </div>
+
+  <h1>GC Format</h1>
+  <p class="sub" id="scopeNote">
+    You have 6 items selected. Rows marked <span class="chip k">selection</span> apply to those
+    only; everything else applies to the whole document.
+  </p>
+
+  <!-- ============ WHOLE DOCUMENT ============ -->
+  <div class="sec">
+    <h2>Whole document <span class="scope">— page and style definitions</span></h2>
+    <ul class="rows">
+
+      <li class="row" data-op="page_setup" data-rules="2">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Page margins</label>
+          <div class="det">1" top and bottom, 0.75" left and right.</div>
+          <div class="spec">spec: “Margins (1" top/bottom, 0.75" left/right)”</div>
+        </div>
+        <div class="chips"><span class="chip">2</span></div>
+      </li>
+
+      <li class="row" data-op="page_setup" data-rules="9">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Page numbers in the footer, starting at page 2</label>
+          <div class="det">
+            Only if the document already has a footer with a page-number field — the Docs API
+            cannot create one. Otherwise this is reported, not fixed.
+          </div>
+          <div class="spec">spec: “Footer pagination from page 2”</div>
+        </div>
+        <div class="chips"><span class="chip">9</span><span class="chip k warn">may report only</span></div>
+      </li>
+
+      <li class="row" data-op="document_styles" data-rules="3,5,7,8" data-strip="1">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Body text style</label>
+          <div class="det">
+            12pt Times New Roman, left-aligned with a ragged right edge, single line spacing,
+            12pt of space after each paragraph. Redefines Normal Text for the whole document and
+            clears manual overrides inside it.
+          </div>
+          <div class="spec">
+            spec: “Left-justified, ragged right” · “Body text: 12pt Times New Roman” ·
+            “Single-spaced within a paragraph” · “Double-spaced between paragraphs”
+            (= <code>spaceBelow 12pt</code>, renamed here — see note)
+          </div>
+        </div>
+        <div class="chips"><span class="chip">3</span><span class="chip">5</span><span class="chip">7</span><span class="chip">8</span></div>
+      </li>
+
+      <li class="row" data-op="document_styles" data-rules="4,4a,4b,6a" data-strip="1">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Heading style</label>
+          <div class="det">
+            Headings 1–4: bold, black, centered, Times New Roman at 16/15/14/13pt, single-spaced
+            with 12pt after. Redefines the heading styles document-wide — it does not change which
+            paragraphs are headings.
+          </div>
+          <div class="spec">
+            spec: “Headings bold” · “Heading color: black” · “Headings centered” ·
+            “Heading 1/Heading 2 sizing”
+          </div>
+        </div>
+        <div class="chips"><span class="chip">4</span><span class="chip">4a</span><span class="chip">4b</span><span class="chip">6a</span></div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- ============ SELECTED TEXT ============ -->
+  <div class="sec">
+    <h2>Selected text <span class="scope">— paragraph by paragraph</span></h2>
+    <ul class="rows">
+
+      <li class="row" data-op="structure" data-rules="6">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Promote Policy / Procedure titles to headings</label>
+          <div class="det">
+            A paragraph reading “… Policy 12: …” becomes Heading 3; “… Procedure 12-3 …” becomes
+            Heading 4. Its appearance then comes from the heading style above. Existing Heading 1
+            and 2 paragraphs are never reclassified.
+          </div>
+          <div class="spec">spec: “Titles reclassified to Heading 3/4 (13-14pt Times New Roman)”</div>
+        </div>
+        <div class="chips"><span class="chip">6</span></div>
+      </li>
+
+      <li class="row proposed" data-op="structure" data-rules="policy">
+        <input type="checkbox">
+        <div class="body">
+          <label>Format the Policy Statement paragraph</label>
+          <div class="det">Clear its formatting, set it to Normal Text, then bold and centre it.</div>
+        </div>
+        <div class="chips"><span class="chip proposed">gts-atpv.25</span><span class="chip k proposed">proposed</span></div>
+      </li>
+
+      <li class="row" data-op="format" data-rules="8a">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Bold the lead-in words before a colon</label>
+          <div class="det">
+            Up to three words at the start of a paragraph, ending in a colon — “Purpose:”,
+            “Scope of this policy:”. Skipped on paragraphs that are headings.
+          </div>
+          <div class="spec">spec: “Bold lead-in”</div>
+        </div>
+        <div class="chips"><span class="chip">8a</span></div>
+      </li>
+
+      <li class="row" data-op="format" data-rules="8b">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Tighten spacing inside numbered lists</label>
+          <div class="det">Removes the space after every item but the last in a run of list items.</div>
+          <div class="spec">spec: “Numbered-list spacing”</div>
+        </div>
+        <div class="chips"><span class="chip">8b</span></div>
+      </li>
+
+      <li class="row proposed" data-op="format" data-rules="toc">
+        <input type="checkbox">
+        <div class="body">
+          <label>Remove spacing around table-of-contents lines</label>
+          <div class="det">Zero space above and below each TOC paragraph.</div>
+        </div>
+        <div class="chips"><span class="chip proposed">gts-atpv.27</span><span class="chip k proposed">proposed</span></div>
+      </li>
+
+      <li class="row" data-op="format" data-rules="cleanup">
+        <input type="checkbox" checked>
+        <div class="body">
+          <label>Delete stray empty paragraphs</label>
+          <div class="det">Removes content. Empty paragraphs used deliberately for spacing will go too.</div>
+          <div class="spec">spec: “Blank-paragraph cleanup”</div>
+        </div>
+        <div class="chips"><span class="chip">cleanup</span><span class="chip k danger">deletes text</span></div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- ============ ALWAYS ============ -->
+  <div class="sec">
+    <h2>Always, when anything above is selected</h2>
+    <ul class="rows">
+      <li class="row locked" id="stripRow">
+        <input type="checkbox" checked disabled>
+        <div class="body">
+          <label>Remove manual formatting overrides</label>
+          <div class="det">
+            Clears hand-applied font, size, colour and bold so the styles above actually take
+            effect. <b>Italic, underline, superscript, links, highlighting and box borders are
+            kept.</b> Not optional: without it, “Body text style” and “Heading style” report as
+            applied while the document does not visibly change.
+          </div>
+          <div class="spec">spec: “Direct-formatting strip”</div>
+        </div>
+        <div class="chips"><span class="chip">strip</span><span class="chip k">always on</span></div>
+      </li>
+    </ul>
+  </div>
+
+  <!-- ============ CHECKS ============ -->
+  <div class="sec">
+    <h2>Checks only <span class="scope">— never changes the document</span></h2>
+    <ul class="rows">
+      <li class="row" data-op="report" data-rules="10">
+        <input type="checkbox" checked>
+        <div class="body"><label>Bibliography is in alphabetical order</label>
+          <div class="spec">spec: “Bibliography alphabetized”</div></div>
+        <div class="chips"><span class="chip">10</span></div>
+      </li>
+      <li class="row" data-op="report" data-rules="11">
+        <input type="checkbox" checked>
+        <div class="body"><label>No footnotes are used</label>
+          <div class="spec">spec: “Footnotes not used”</div></div>
+        <div class="chips"><span class="chip">11</span></div>
+      </li>
+      <li class="row" data-op="report" data-rules="11a">
+        <input type="checkbox" checked>
+        <div class="body"><label>Internal links all resolve</label>
+          <div class="spec">spec: “Broken internal links”</div></div>
+        <div class="chips"><span class="chip">11a</span></div>
+      </li>
+    </ul>
+  </div>
+
+  <div class="actions">
+    <button id="runBtn">Run GC Format</button>
+    <button class="secondary" id="dryRunBtn">Preview (dry run)</button>
+    <label class="selectall"><input type="checkbox" id="allBox" checked> select all</label>
+    <label class="selectall"><input type="checkbox" id="specBox"> show spec wording</label>
+    <button class="secondary spacer" id="cancelBtn">Cancel</button>
+  </div>
+
+  <details class="preview" open>
+    <summary>Derived request — what this selection sends and runs</summary>
+    <div class="panel">
+      <h3>Wire payload (engine-owned, not shown to the user in production)</h3>
+      <code class="wire" id="wire"></code>
+      <h3>Run order</h3>
+      <ul class="plain" id="stageList"></ul>
+      <h3>Results list — spec labels, with counts</h3>
+      <ul id="ruleEcho"></ul>
+    </div>
+  </details>
+</div>
+<footer class="ver">mockup B · gts-atpv.28 · 2026-09-16</footer>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var rows = Array.prototype.slice.call(document.querySelectorAll('.row[data-op]'));
+
+  // Spec labels, verbatim from _GC_FORMAT_RULE_LABELS (src/GcFormatRules.js:341) — the
+  // results list still speaks the spec's vocabulary even where the picker rewords it.
+  var SPEC = {
+    '2':'Margins (1" top/bottom, 0.75" left/right)', '3':'Left-justified, ragged right',
+    '4':'Headings bold', '4a':'Heading color: black', '4b':'Headings centered',
+    '5':'Body text: 12pt Times New Roman',
+    '6':'Titles reclassified to Heading 3/4 (13-14pt Times New Roman)',
+    '6a':'Heading 1/Heading 2 sizing', '7':'Single-spaced within a paragraph',
+    '8':'Double-spaced between paragraphs', '8a':'Bold lead-in', '8b':'Numbered-list spacing',
+    'strip':'Direct-formatting strip', 'cleanup':'Blank-paragraph cleanup',
+    '9':'Footer pagination from page 2', '10':'Bibliography alphabetized',
+    '11':'Footnotes not used', '11a':'Broken internal links',
+    'policy':'Policy Statement paragraph (proposed)', 'toc':'TOC paragraph spacing (proposed)'
+  };
+  var FAKE = {
+    '2':1,'3':1,'4':4,'4a':4,'4b':4,'5':1,'6':2,'6a':4,'7':1,'8':1,'8a':6,'8b':3,
+    'strip':17,'cleanup':2,'9':1,'10':0,'11':0,'11a':1,'policy':1,'toc':0
+  };
+  var OP_ORDER = ['document_styles','page_setup','structure','format','report'];
+  var OP_LABEL = {
+    document_styles:'Document styles', page_setup:'Page setup', structure:'Structure',
+    format:'Format', report:'Report'
+  };
+
+  rows.forEach(function (r) { r.querySelector('input').addEventListener('change', sync); });
+  document.querySelectorAll('.row label').forEach(function (l) {
+    l.addEventListener('click', function () {
+      var box = l.closest('.row').querySelector('input');
+      if (!box.disabled) { box.checked = !box.checked; sync(); }
+    });
+  });
+  $('allBox').addEventListener('change', function () {
+    var on = $('allBox').checked;
+    rows.forEach(function (r) { r.querySelector('input').checked = on; });
+    sync();
+  });
+  $('specBox').addEventListener('change', function () {
+    document.body.classList.toggle('showspec', $('specBox').checked);
+  });
+
+  function sync() {
+    var opSet = {}, ruleIds = [], needsStrip = false;
+    rows.forEach(function (r) {
+      if (!r.querySelector('input').checked) return;
+      opSet[r.getAttribute('data-op')] = true;
+      r.getAttribute('data-rules').split(',').forEach(function (id) { ruleIds.push(id); });
+      if (r.getAttribute('data-strip')) needsStrip = true;
+      if (r.getAttribute('data-op') === 'format') needsStrip = true;
+    });
+
+    // The strip is implied, never chosen: any style redefinition or any in-paragraph
+    // formatting row pulls in `format`, and the strip rides with it.
+    var stripOn = needsStrip && Object.keys(opSet).length > 0;
+    $('stripRow').style.opacity = stripOn ? '' : '.45';
+    if (stripOn) { opSet.format = true; ruleIds.push('strip'); }
+
+    var ops = OP_ORDER.filter(function (o) { return opSet[o]; });
+
+    $('wire').textContent = ops.length
+      ? '{\n  action: "gc_format_document",\n  docId:  "1AAE…",\n' +
+        '  operations: ' + JSON.stringify(ops) + ',\n' +
+        '  rules:      ' + JSON.stringify(ruleIds.sort()) + ',\n' +
+        '  range:  { elements: [ …6 items… ] }\n}'
+      : '// nothing selected';
+
+    // Stage plan — _gcFormatBuildRunStages, including the format+report single-call merge.
+    var stages = [];
+    ops.forEach(function (o) {
+      if (o === 'report' && opSet.format) return;
+      stages.push(o === 'format' && opSet.report ? 'Format + report' : OP_LABEL[o]);
+    });
+    $('stageList').innerHTML = stages.length
+      ? stages.map(function (s, i) { return '<li><span>' + (i + 1) + '.</span> ' + s + '</li>'; }).join('')
+      : '<li class="empty">Nothing selected — Run is disabled.</li>';
+
+    // Results echo, in engine emit order.
+    var order = ['3','5','7','8','4','4a','4b','6a','2','9','6','policy','strip','8a','8b','toc','cleanup','10','11','11a'];
+    var picked = order.filter(function (id) { return ruleIds.indexOf(id) !== -1; });
+    $('ruleEcho').innerHTML = picked.length
+      ? picked.map(function (id) {
+          return '<li><span class="ruleLabel">' + SPEC[id] + '</span>' +
+                 '<span class="ruleCount">' + FAKE[id] + '</span></li>';
+        }).join('')
+      : '<li class="empty">—</li>';
+
+    $('runBtn').disabled = !ops.length;
+    $('dryRunBtn').disabled = !ops.length;
+    var boxes = rows.map(function (r) { return r.querySelector('input'); });
+    $('allBox').checked = boxes.every(function (b) { return b.checked; });
+    $('allBox').indeterminate = !$('allBox').checked && boxes.some(function (b) { return b.checked; });
+  }
+
+  ['runBtn','dryRunBtn','cancelBtn'].forEach(function (id) {
+    $(id).addEventListener('click', function () {
+      alert('Mockup — no server call. ' + $(id).textContent + ' would send the payload shown below.');
+    });
+  });
+  sync();
+</script>
+</body>
+</html>

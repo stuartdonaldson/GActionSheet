@@ -438,6 +438,56 @@ function _authorizeDocWrite(resolved, docId) {
 }
 
 /**
+ * Doc-scoped tier resolution for GC Format (gts-atpv.16). Deliberately NOT
+ * the team/folder model above: a GC-formatted document has no relationship
+ * to the Action-Item team/TeamData/folder concept, so routing it through
+ * DocData.teamId -> TeamData folder walk -> _authorizeDocWrite is answering
+ * the wrong question and fails closed on any docId that has never been
+ * synced into DocData (no Actions rows, no DocData row) even when the
+ * caller has ordinary Drive EDIT on the document itself.
+ *
+ * Asks the direct question instead: does this verified identity have EDIT
+ * on THIS docId. Checks DriveApp.getFileById(docId).getAccess(email)
+ * directly -- the exact same primitive src/SPIKE.js's _handleSpikeCheckAccess
+ * already uses against a docId (gts-79dw.2's docAccess check), reusing
+ * _spikeAccessLevel/_accessLevelToTier unchanged. No DocData/TeamData read,
+ * no folder walk, no Admin-SDK group-membership fallback (GC Format
+ * documents are expected to be shared directly, not group-conferred through
+ * a team folder -- revisit if a domain-group-shared doc surfaces a false
+ * NONE in practice). Fails closed (R6): an unverified assertion, an
+ * unreadable docId, or no resolvable access all yield tier NONE, never a
+ * thrown error.
+ *
+ * @param {string} assertion NUUC-Dispatch signed identity assertion
+ * @param {string} docId
+ * @returns {{verified: boolean, sub: string, email: string,
+ *   tier: 'NONE'|'VIEW'|'EDIT', method: string}}
+ */
+function _resolveDocAccessTier(assertion, docId) {
+  var identity = _verifySignedAssertion(assertion);
+  if (!identity.verified) {
+    return { verified: false, sub: '', email: '', tier: 'NONE', method: 'getAccess' };
+  }
+
+  var tier = 'NONE';
+  if (docId) {
+    try {
+      tier = _accessLevelToTier(_spikeAccessLevel(
+        withGasRetry('AccessControl.doc.getAccess:DriveApp.getFileById',
+          function () { return DriveApp.getFileById(docId).getAccess(identity.email); })
+      ));
+    } catch (e) {
+      GasLogger.log('docAccess.resolve.error', { docId: docId, message: String(e) });
+    }
+  }
+
+  GasLogger.log('docAccess.resolve.done', { email: identity.email, docId: docId, tier: tier });
+  GasLogger.flush();
+
+  return { verified: true, sub: identity.sub, email: identity.email, tier: tier, method: 'getAccess' };
+}
+
+/**
  * Ordinal rank for MAX-tier comparison (R3a): NONE < VIEW < EDIT.
  * @param {'NONE'|'VIEW'|'EDIT'} tier
  * @returns {number}
