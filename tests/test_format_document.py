@@ -246,7 +246,7 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     ):
         assert _find_paragraph_starting_with(doc, prefix).style.name == expected
 
-    # AC 6 — bold lead-in: <=3 leading alphabetic tokens + colon are bold;
+    # AC 6 — bold lead-in: <=5 leading alphabetic tokens + colon are bold;
     # text after the colon is not. Exercised against several distinct
     # token-count lead-ins already present in the fixture body text. Chosen
     # so the source document's own pre-existing bold run boundary lines up
@@ -259,11 +259,15 @@ def test_gc_style_test_docx_is_correctly_formatted(tmp_path):
     for prefix in ("Custodian:", "Purpose:", "Schedule:", "Member role:"):
         _assert_leadin_bold(doc, prefix)
 
-    # AC 6 — 3-token lead-in and URL scheme exclusion. Neither a 3-token
-    # lead-in nor a URL-leading paragraph exists in this fixture (documented
-    # gap, NOTES/coverage inventory) — proven directly against the pure
-    # function instead of fabricating fixture content.
+    # AC 6 — token-count boundary (5 tokens matches, 6 does not) and URL
+    # scheme exclusion. None of these lead-in shapes exist in this fixture
+    # (documented gap, NOTES/coverage inventory) — proven directly against
+    # the pure function instead of fabricating fixture content.
     assert classify.leadin_bold_length("One Two Three: rest of sentence") == len("One Two Three:")
+    assert classify.leadin_bold_length("One Two Three Four Five: rest of sentence") == len(
+        "One Two Three Four Five:"
+    )
+    assert classify.leadin_bold_length("One Two Three Four Five Six: rest of sentence") is None
     assert classify.leadin_bold_length("https: not a lead-in") is None
     assert classify.leadin_bold_length("mailto: not a lead-in") is None
     assert classify.leadin_bold_length("Note: this is a lead-in") == len("Note:")

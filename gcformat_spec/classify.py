@@ -79,14 +79,14 @@ POLICY_RE = re.compile(rf"^{_AUTHORITY}\s+Policy\s+\d+\s*:\s*\S.*$", re.S)
 # "Procedures" (plural) is not this pattern.
 PROCEDURE_RE = re.compile(rf"^{_AUTHORITY}\s+Procedure\s+\d+-\d+\b.*$", re.S)
 
-# Bold lead-in (D8 / plan's "Bold lead-in rule" section): up to three
+# Bold lead-in (D8 / plan's "Bold lead-in rule" section): up to five
 # leading alphabetic tokens immediately followed by a colon, the colon
 # itself followed by whitespace or end-of-paragraph. An optional single
 # leading "*" is tolerated directly against the first token (owner-reported
 # 2026-09-11: source paragraphs like "*Discernment: ..." exist) and is
 # itself included in the bold span -- owner decision: bold the asterisk
 # along with the rest of the lead-in rather than special-casing it out.
-_LEADIN_RE = re.compile(r"^\*?(?:[A-Za-z]+\s+){0,2}[A-Za-z]+:(?=\s|$)")
+_LEADIN_RE = re.compile(r"^\*?(?:[A-Za-z]+\s+){0,4}[A-Za-z]+:(?=\s|$)")
 
 # URL schemes excluded even though "https:" alone would otherwise satisfy
 # the single-token form of the pattern above (a genuine "scheme://..." URL

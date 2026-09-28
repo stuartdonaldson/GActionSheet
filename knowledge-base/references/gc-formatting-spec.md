@@ -93,7 +93,7 @@ GAS-side implementation: `_GC_FMT_SPACING_PT` / `_gcFmtStyleSpec` (`src/GcFormat
 source of truth also consumed by rule 8b below (a numbered list's last item reuses `Normal`'s
 `spaceBelow`, 7pt).
 
-**8a — Bold lead-in.** `(House Style)` Up to three leading alphabetic tokens immediately followed
+**8a — Bold lead-in.** `(House Style)` Up to five leading alphabetic tokens immediately followed
 by a colon (colon then whitespace or end-of-paragraph) are bolded; the rest of the paragraph is
 not. An optional single leading `*` against the first token is tolerated and bolded with it. A
 single-token match that is a URL scheme (`http`, `https`, `ftp`, `ftps`, `mailto`, `file`, `ssh`,

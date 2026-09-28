@@ -657,7 +657,7 @@ var _GC_FORMAT_PICKER_ROWS = [
           'border, not by matching its text. The box\'s background and border are left alone.' },
   { id: 'bold_leadin', group: 'selected_text', operations: ['format'], ruleIds: ['8a'],
     label: 'Bold the lead-in words before a colon', scopeTag: true,
-    desc: 'Up to three words at the start of a paragraph, ending in a colon — "Purpose:", ' +
+    desc: 'Up to five words at the start of a paragraph, ending in a colon — "Purpose:", ' +
           '"Scope of this policy:". Skipped on paragraphs that are headings.' },
   { id: 'list_spacing', group: 'selected_text', operations: ['format'], ruleIds: ['8b'],
     label: 'Tighten spacing inside numbered lists', scopeTag: true,
@@ -1287,7 +1287,7 @@ function _gcFmtTocDimConverged(dim) {
  * ORDERING (load-bearing — this bead's own note, from the Python plan's D8
  * and pipeline order): classification MUST run before the bold lead-in
  * (gts-atpv.7) — a line matching both the Heading 3 pattern and the
- * ≤3-token lead-in pattern (e.g. "GC Policy 02:") must become a heading, not
+ * ≤5-token lead-in pattern (e.g. "GC Policy 02:") must become a heading, not
  * get bolded as a lead-in — and MUST run before the direct-formatting strip
  * (gts-atpv.7) — the 13/14pt size fallback below reads the direct
  * `textStyle.fontSize` a strip would otherwise have already removed.
@@ -1445,9 +1445,9 @@ var _GC_FMT_URL_SCHEMES = {
   http: 1, https: 1, ftp: 1, ftps: 1, mailto: 1, file: 1, ssh: 1, tel: 1, data: 1
 };
 
-// Up to 3 leading alphabetic tokens + colon (colon followed by whitespace or
+// Up to 5 leading alphabetic tokens + colon (colon followed by whitespace or
 // end-of-paragraph); optional single leading '*' tolerated in the bolded span.
-var _GC_FMT_LEADIN_RE = /^(\*)?([A-Za-z]+(?:\s+[A-Za-z]+){0,2}):(\s|$)/;
+var _GC_FMT_LEADIN_RE = /^(\*)?([A-Za-z]+(?:\s+[A-Za-z]+){0,4}):(\s|$)/;
 
 // gts-atpv.52: up to 5 leading alphabetic tokens immediately followed by the
 // literal word 'means' (whitespace on both sides, or end-of-paragraph after

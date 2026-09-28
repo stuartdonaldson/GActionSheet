@@ -22,7 +22,7 @@ Purpose: provide deterministic inputs for every rule and structural behavior cur
 | 7 — single spacing | `[T03-05-07-08]` and Normal/heading styles | Set line spacing to 240/auto. |
 | 8 — paragraph spacing | `[T03-05-07-08]` and styles | Set after-spacing to 240 twips rather than relying on blank paragraphs. |
 | 8a — bold lead-in | `Purpose: [T08A-1]`, `Related Governance: [T08A-2]`, `Very Short Label: [T08A-3]`, `*Discernment: [T08A-STAR]` | Bold only the recognized lead-in through the colon. |
-| 8a exclusions | `This Label Has Four: [T08A-4]`, `https: [T08A-URL]`, Heading 4 `Purpose: [T08A-HEADING]` | Four-token label and URL scheme are not lead-ins; heading classification wins. |
+| 8a exclusions | `This Label Has Six Tokens Right: [T08A-6]`, `https: [T08A-URL]`, Heading 4 `Purpose: [T08A-HEADING]` | Six-token label (rule 8a's cap is 5) and URL scheme are not lead-ins; heading classification wins. |
 | 8b — numeric list spacing | `[T08B-L1-*]` and `[T08B-L2-*]` | Same-numId consecutive numeric items have 0 after-spacing except final item; numId boundary receives standard spacing. |
 | 8b bullet exclusion | `[T08B-BULLET-*]` | Bullet list is not processed by numeric-list-specific spacing logic. |
 | 9 — footer pagination | First/default footer split exists but `w:titlePg` is intentionally absent | Activate first-page footer split. Page 1 should use blank first footer; default footer with PAGE field begins on page 2. |
