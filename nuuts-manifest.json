@@ -59,6 +59,7 @@
         "src/GcFormatDialog.html",
         "static-portal/src/gcformat.html",
         "gcformat_spec/",
+        "docs/interfaces/gc-format.md",
         "tests/test_gc_*.py"
       ]
     },

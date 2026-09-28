@@ -269,7 +269,7 @@ at all (12 of 14 unresolved comments on the bylaws doc), so the per-section uniq
 never even sees them; a handful more may carry a quote that matches zero or 2+ sections
 (ambiguous). Previously these were silently dropped with no trace anywhere in the report — this
 section exists so nothing is invisible, only unattributed. Present only when at least one comment
-is unattributed.
+is unattributed. Positional attribution (future phase, not built): `docs/interfaces/gc-format.md` §9.
 
 **Comment block format (`gts-atpv.57`/`.58`, 2026-09-22).** Each comment — inline or unattributed —
 is one multi-line block:

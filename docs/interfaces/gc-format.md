@@ -395,6 +395,8 @@ before this bead closes (AC #6).
 - **Range-descriptor ordinal agreement** (§3) — the add-on/server ordinal-matching scheme is a
   design decision, not yet empirically probed; `atpv.2`'s Slice phase must prove it before the
   hardening `[TST]` bead treats it as settled.
+- **Doc Format Status comment attribution** — quote-text matching cannot place ambiguous or
+  quote-less comments. Future-phase design: §9 (positional anchoring via `.docx` export).
 - **Rule 11a mechanism detail** — the TOC-cache exclusion Docs API needs (mirroring the OOXML side's
   empirically-measured exclusion) has not itself been empirically checked against Docs API's actual
   behavior; flagged for that rule's `[TST]` bead.
@@ -524,3 +526,97 @@ etc.) or reads the *actual* named-style definitions back from the document after
 in the same invocation (self-consistent even if the constants ever diverge, and available for free
 given `_handleGcFormatDocument`'s existing stage order runs document_styles before format/structure
 stages). Left to gts-atpv.22's implementation to decide, not a design-freeze blocker.
+
+---
+
+## 9. Future phase — positional comment anchoring for the Doc Format Status tab (NOT BUILT)
+
+**Status:** Design only, recorded 2026-09-22 (`gts-atpv.49.2`). Not scheduled; not part of the Slice-phase
+`gts-atpv.49` surface. **Migrates with Format** — this document is in `format.paths` in
+`nuuts-manifest.json`, so it travels to `NUUTS-Format` at the `nuuts-migrate/format` tag (Phase 4,
+`knowledge-base/staging/nuuts-refactoring-plan.md` §8). If this work is picked up after that tag,
+it is done in `NUUTS-Format`, not here.
+
+### 9.1 Problem
+
+The Doc Format Status tab attributes a comment to a heading section by matching the Drive
+comment's `quotedFileContent.value` against section text, counting it only when the quote occurs in
+exactly one section (`_gcFmtDocStatusMatchCommentsToSections`, `src/GcFormatRules.js`). Two
+failure classes follow:
+
+1. **Ambiguous quote** — the anchor text recurs across sections ("Purpose:", "Ongoing.", "CHART"),
+   so the comment attributes to none of them and falls into Unattributed Comments.
+2. **No quote** — Drive returns no `quotedFileContent` at all (12 of 14 unresolved comments on the
+   bylaws doc, 2026-09-22).
+
+The Drive `anchor` field is not a way out: it is an opaque per-comment `kix.<token>` object ID with
+no positional encoding, and the Docs API returns no comment representation at all. Both are
+confirmed live by the `gts-6ls9` spike (`docs/procedure-exporter.md` §10.2). Creating comments via
+the Drive API cannot set a Docs anchor either — which is also why `GDCopy`
+(`~/roots/c-dev/GDriveUtils/GDCopy/GDCopy.py` `copy_comments`) produces *unanchored* copies; it is
+not a source of an anchoring technique.
+
+### 9.2 Mechanism
+
+A `.docx` export of the document carries each comment's real position as
+`w:commentRangeStart`/`w:commentRangeEnd`/`w:commentReference` in `word/document.xml`, with the
+comment body in `word/comments.xml`. This is the mechanism ADR-0026 Decision 5 adopted for document
+export (implemented in Python, `document_export/comments.py`, `gts-nxx3`). This phase applies the
+same signal to the Doc Format Status tab, in GAS.
+
+1. **Fetch** — `DriveV3` `files.export` to the OOXML mime type via `UrlFetchApp` + `ScriptApp`
+   OAuth token, `Utilities.unzip`. Working reference code: `_spikeCpDocxExportProbe`,
+   `src/SPIKE-CommentPosition.js`.
+2. **Locate** — walk `word/document.xml` body `w:p` elements in order, tracking the most recent
+   heading paragraph (`w:pStyle` = a heading style). For each `commentRangeStart w:id`, record
+   `{ooxmlId, headingText, headingOrdinal, rangeText}`, where `headingOrdinal` disambiguates repeated
+   heading text (nth occurrence).
+3. **Map to section** — match `(headingText, headingOrdinal)` to a section from
+   `_gcFmtScanTabHeadingSections` by normalized heading text + occurrence count. Do **not** map by
+   character index: OOXML and Docs API index spaces are unrelated.
+4. **Join to Drive** — the Drive comment stays the record of truth for `resolved`, `assignee`,
+   replies and the rendered block (§ Doc Format Status in `gc-formatting-spec.md`). Join each OOXML
+   comment (`w:author`, `w:date`, body text from `comments.xml`) to a Drive comment by normalized
+   author + content + created time to the minute. A Drive comment with no OOXML partner keeps the
+   current quote-match path, then Unattributed.
+5. **Precedence** — positional match wins over quote match. The uniqueness rule in
+   `_gcFmtDocStatusMatchCommentsToSections` becomes the fallback, not the primary path.
+
+### 9.3 Expected gain and hard limit
+
+- **Gain:** failure class 1 (ambiguous quote) is eliminated — a comment on a repeated "Purpose:"
+  label lands in the section it is actually in.
+- **Limit — class 2 is probably not recoverable.** The `gts-etm4` correction
+  (`knowledge-base/staging/document-export.md`, 2026-08-26) found that the `.docx` converter keeps
+  ranges for every comment whose anchor text is still live, and that a comment with no
+  `quotedFileContent` has lost its anchor upstream in Drive. On that evidence, a no-quote comment
+  has no `commentRangeStart` either and stays Unattributed. **First task of this phase: verify on
+  the bylaws doc** — count `commentRangeStart` against quoted vs. no-quote Drive comments. If the
+  count exceeds the quoted-comment count, class 2 is partially recoverable and §9.3 is rewritten.
+
+### 9.4 Constraints and open questions
+
+- **Multi-tab export (blocking unknown).** Doc Format Status scans every tab except its own. How
+  the `.docx` export represents a multi-tab document (first tab only, or all tabs concatenated) is
+  unverified (`gts-11rq`, deferred; ADR-0026 Decision 6 warns-and-continues). Must be probed before
+  step 3 is designed further; if only the first tab exports, the mechanism covers only that tab and
+  the rest keep the quote path.
+- **Cost.** One export + unzip + XML parse per Doc Format Status run, inside the WebApp request's
+  6-minute budget. Measure on the largest corpus doc.
+- **Scope.** Drive `files.export` needs `drive.readonly` or broader; the project already holds
+  Drive scope for `DriveV3.Comments.list`. Confirm no new scope is introduced.
+- **Parser.** `XmlService` on `document.xml` for a large doc may be slow; a streaming regex pass
+  over `w:p`/`w:pStyle`/`w:commentRangeStart` (as the spike does) is the fallback.
+
+### 9.5 Migration hazards (read before the Phase 4 Format extraction)
+
+- **`getDriveComments_` lives in the Export feature** (`src/Procedure-Exporter.js`,
+  `export.paths`), but the Doc Format Status tab calls it. After Format and Export split into
+  separate projects this is a broken cross-feature call. Resolve at Phase 4: move the helper to the
+  shell, or give Format its own copy.
+- **`src/SPIKE-CommentPosition.js` is in no feature's path set.** Its docx fetch/unzip code is the
+  starting point for §9.2 step 1. Copy what is needed into Format's source when this phase starts;
+  do not depend on the spike file surviving the migration.
+- **Python counterpart.** `document_export/comments.py` is Export's implementation of the same
+  OOXML signal. The GAS version here is independent (different runtime); keep behaviour aligned by
+  citing ADR-0026 Decision 5, not by sharing code.
