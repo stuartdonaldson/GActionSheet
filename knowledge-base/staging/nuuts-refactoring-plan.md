@@ -1,6 +1,6 @@
 # NUUTS refactoring plan
 
-**Current as of 2026-09-21.** This document states the *current* position only. Every decision
+**Current as of 2026-09-25.** This document states the *current* position only. Every decision
 below is settled; the history of how it got settled — the rejected options, the superseded
 gates, the cost accepted at each fork — lives in
 `knowledge-base/staging/archive/nuuts-refactoring-plan-2026-09-21-history.md` and nowhere else.
@@ -28,8 +28,8 @@ plan). `docs/suite-composition-deployment.md` is the DRAFT alignment artifact th
 | **0** | Suite partition — per-feature test markers and entry points | ✅ **Done** (2026-09-21) | `gts-x16f`, `gts-pamd` — closed |
 | **2** | Action Item / shell reference measurement | ✅ **Done** (2026-09-21) | `gts-lrss` — closed |
 | **S** | Shell standup — the `NUUTS-Shell` repo and its script project | ✅ **Acceptance met** (2026-09-21); **fully clean as of 2026-09-22** | `gts-4fyu`, `gts-3hwr` — TEST serves `?cmd=version` at v0.1.0.6; the Script Properties step (see below) is **done** — the "one owner step left" caveat below is superseded |
-| **1** | Mechanism — plugin contract, composer, namespace, registries | 🟡 **In progress**; **nothing Phase 1 is left in this tracker** (2026-09-22) | **Closed here:** `gts-an8x` (plugin contract), `gts-3gw1` (ADR-0030), `gts-qeis` (`build/` composer), `gts-8v8w`/`gts-68vz` (route table), `gts-gekv` (stale blocker on `gts-qeis`). **Closed in NUUTS-Shell:** `gts-unhl` → `nuuts-no8` (composer assertions), plus `nuuts-58p`/`nuuts-3db`, `nuuts-w0j`, `nuuts-b45`, `nuuts-ce3`, `nuuts-1sn`, `nuuts-06x`/`nuuts-3k3`/`nuuts-8p3` — 10 in all. **Moved to the NUUTS-Shell tracker 2026-09-22** under §8.0 rule 1, and now OPEN there: `gts-9omu` → **`nuuts-6f5`** and `gts-hcic` → **`nuuts-zzk`** (`EXP_` rename — both newly blocked on **`nuuts-ig9`**, the export-set migration, since the rename now runs over tagged, migrated source); `gts-oddb` → **`nuuts-5w7`** and `gts-sa9w` → **`nuuts-cdd`** (menu registry). The `nuuts-dk9` blocker on the menu pair is now a **real bd dependency** rather than prose — it was unrepresentable while the two ends sat in different trackers, which is what the move fixed. **Open in NUUTS-Shell, owner-blocked:** `nuuts-dk9` (port `MenuHandler.js` — shell/feature split classification) and `nuuts-rpo` (lint red, ~80 composer-pending `no-undef` refs). **Open, not owner-blocked:** `nuuts-9oz`, `nuuts-dms`, `nuuts-28j`/`nuuts-2zm`/`nuuts-bvz`/`nuuts-kd6` (P3 declined-port records). |
-| **3** | Provenance stamp + per-feature DEV targets | 🟡 **Beaded, not started** (corrected 2026-09-22 — this row read "not yet beaded", which was stale) | In the **NUUTS-Shell** tracker, labelled `phase3`: `nuuts-agz` (devTargets + feature-subset compose), `nuuts-526` (`?cmd=version` sub-app provenance), `nuuts-hkf` (dirty-tree policy), plus their `[TST]` twins `nuuts-loc`, `nuuts-dbb`, `nuuts-5zz`, `nuuts-of8`. `nuuts-6gu` is an open owner decision (DEV target provisioning model) |
+| **1** | Mechanism — plugin contract, composer, namespace, registries | 🟡 **In progress**; **nothing Phase 1 is left in this tracker** (2026-09-22) | **Closed here:** `gts-an8x` (plugin contract), `gts-3gw1` (ADR-0030), `gts-qeis` (`build/` composer), `gts-8v8w`/`gts-68vz` (route table), `gts-gekv` (stale blocker on `gts-qeis`). **Closed in NUUTS-Shell:** `gts-unhl` → `nuuts-no8` (composer assertions), plus `nuuts-58p`/`nuuts-3db`, `nuuts-w0j`, `nuuts-b45`, `nuuts-ce3`, `nuuts-1sn`, `nuuts-06x`/`nuuts-3k3`/`nuuts-8p3` — 10 in all. **Moved to the NUUTS-Shell tracker 2026-09-22** under §8.0 rule 1, and now OPEN there: `gts-9omu` → **`nuuts-6f5`** and `gts-hcic` → **`nuuts-zzk`** (`EXP_` rename — both newly blocked on **`nuuts-ig9`**, the export-set migration, since the rename now runs over tagged, migrated source); `gts-oddb` → **`nuuts-5w7`** and `gts-sa9w` → **`nuuts-cdd`** (menu registry). The `nuuts-dk9` blocker on the menu pair is now a **real bd dependency** rather than prose — it was unrepresentable while the two ends sat in different trackers, which is what the move fixed. **Open in NUUTS-Shell, owner-blocked:** `nuuts-dk9` (port `MenuHandler.js` — shell/feature split classification) and `nuuts-rpo` (was: lint red, ~80 composer-pending `no-undef` refs — **lint exits 0 as of 2026-09-25**, 0 errors / 50 `no-unused-vars` warnings, via the `eslint.pending-globals.js` disposition list; open only for the owner's close sign-off). **Open, not owner-blocked:** `nuuts-9oz`, `nuuts-dms`, `nuuts-28j`/`nuuts-2zm`/`nuuts-bvz`/`nuuts-kd6` (P3 declined-port records). |
+| **3** | Provenance stamp + per-feature DEV targets | ✅ **Mechanism done** (2026-09-25) — version-pinned DEV targets proven live (FORMAT-DEV and EXPORT-DEV each serve their own pinned version on `/exec`; TEST unchanged). **Not yet proven:** feature-*subset* composition live, which needs two real sub-apps — deferred to Phase 4 (`nuuts-3e4` AC5) | **Closed 2026-09-25:** `nuuts-a0e` (`[INF]`, version-pinned named deployment per DEV target, with `nuuts-g75` folded in) + twin `nuuts-3e4`. **Also closed** in the **NUUTS-Shell** tracker, labelled `phase3`: `nuuts-1px`/`nuuts-of8` (ledger provenance), `nuuts-hkf`/`nuuts-5zz` (dirty-tree policy), `nuuts-agz`/`nuuts-loc` (devTargets + feature-subset compose), `nuuts-526`/`nuuts-dbb` (`?cmd=version` `subApps`, live on TEST at v0.1.0.8), `nuuts-6gu` (owner: **model B** — one shared DEV script project, one named deployment per feature) |
 | **4** | Feature #1 — **Format** extraction | ⚪ Not started — not yet beaded | — |
 | **5** | Feature #2 — **Export** extraction | ⚪ Not started | `gts-6zed`, `gts-lxfg`, `gts-8xef`, `gts-tygg` open (pre-existing, need generalizing) |
 | **6** | Feature #3 — **Action Item** extraction | ⚪ Not started — scope now known (§3) | — |
@@ -154,7 +154,7 @@ edit now, an expensive second rename pass later. Every Phase 1 bead's wording st
 exporter"; generalize each to "a feature" as part of the phase.
 *Not gated on GC Format.* The old stage-3 gate is lifted; Phase 1 needs only Phase 0.
 
-**Phase 3 — Provenance + per-feature DEV targets. Not yet beaded.**
+**Phase 3 — Provenance + per-feature DEV targets. Mechanism done 2026-09-25; live feature-subset proof falls to Phase 4.**
 *Delivers:* each contributing sub-app's git SHA and dirty flag stamped into the deployment ledger
 and the `?cmd=version` payload; a `devTargets` map in `local.settings.json`; the composer learns to
 build a subset of features. Two features deployable to two DEV targets at once.
@@ -166,6 +166,46 @@ structural-review substitute `gts-tz3j` authorized.
 *Implication for provenance:* without the stamp, model ③ records nowhere which revision of a
 feature is live. Dirty feature tree policy: **warn** on `--deploy-test` and `--deploy-dev`, **fail**
 on `--deploy-prod`.
+*Where it stands (2026-09-23, corrected 2026-09-24):* every Phase 3 bead filed so far is closed,
+twin tests included. The DEV-target half does **not** meet the deliverable, though (see the
+correction below). Ledger rows carry
+`subApps: [{id, sha, dirty}]` plus a `shell` entry; `?cmd=version` carries `subApps` (declared
+sub-apps only, no `shell` entry — `[]` today, live on TEST at v0.1.0.8); the dirty-tree policy
+warns on test/dev and fails on prod, and ignores the shell's own tree (`nuuts-hkf` notes).
+`local.settings.json` has a `devTargets` map, `compose()` accepts a `subAppFilter`, and
+`--deploy-dev=<name>` resolves a named target (`docs/OPERATIONS.md` §DEV Targets). **Owner decision
+`nuuts-6gu`: model B** — one shared DEV script project with one named deployment per feature,
+provisioned by hand. *Constraint that model B carries:* add-on surfaces (menus, sidebar,
+`universalActions`, cards) are a single slot per script project, so per-feature isolation exists
+for the **web** entry point only. Two features' add-on surfaces cannot be live in DEV at once. That
+fits D8, which defers add-on testing to Phase C. No case forces model A yet; re-check at Phase 4.
+*Correction (2026-09-24): the `devTargets` shipped by `nuuts-agz` gives no isolation.* Each entry
+carries a `webappDevUrl`, and `--deploy-dev=<name>` pushes to HEAD. A script project has exactly
+one HEAD, and every deployment's `/dev` URL serves it. So feature A's push is overwritten by
+feature B's, which is the same collision as the shared TEST target, moved to DEV. **Owner decision
+2026-09-24 (option 1, keeps model B):** a DEV target is a named deployment **pinned to a version**.
+`--deploy-dev=<name>` composes the subset, pushes, creates a version, and repoints only that
+target's deployment. Testers use its `/exec` URL. This reuses the version-and-repoint path
+TEST/PROD already use. Pushes still pass through the one HEAD one at a time, but each pinned
+deployment stays stable afterwards. Rejected: a script project per feature (model A), which costs
+one project and one OAuth consent per feature. Tracked as **`nuuts-a0e`** (`[INF]`, P1) + twin
+**`nuuts-3e4`** — **both closed 2026-09-25.**
+*Resolution (2026-09-25):* `--deploy-dev=<name>` now runs gas-deploy's own `deploy()` against the
+target's anchored named deployment (`devTargets[name] = {features, anchor}`, anchors `FORMAT-DEV`,
+`EXPORT-DEV`, `ACTION-DEV`, all owner-provisioned). A DEV deploy runs no hook that writes the shared
+Script Properties store (DEV/TEST/PROD share it — found at the stage's deliverable review) and does
+not bump `package.json`. It fails before push when the anchor matches no deployment, or when the
+script project nears Apps Script's 200-versions-per-script cap (warn ≥180, fail ≥195 — the cap is
+shared with TEST/PROD). **Known limit, owner-accepted:** pushes serialize through the one HEAD, so a
+concurrent push between a DEV deploy's push and its version can pin the wrong code; gas-deploy's
+mandatory post-deploy `?cmd=version` check detects this but does not prevent it. DEV deploys stamp
+the same version string as TEST and are told apart by `target` (`DEV:<name>`) and `versionDate`.
+The live proof is an opt-in test (`NUUTS_ALLOW_LIVE_DEV_DEPLOY=1`); each run uses 2 versions.
+*What remains unproven:* the deliverable "two features deployable to two DEV targets at once" has
+only been checked with zero sub-apps. Its first real test is Phase 4, which must provision Format's
+named DEV deployment (done — `FORMAT-DEV`) and set `devTargets.format.features`. `nuuts-g75`'s
+skip is removed (folded into `nuuts-a0e`). The skipped "no GasLogger call on `?cmd=version`" assertion is blocked on the
+same harness gap as `nuuts-9al`.
 
 **Phase 4 — Format extraction. Not started.**
 *Delivers:* `GcFormat.js`, `GcFormatRules.js`, `GcFormatDialog.html`, `static-portal/src/gcformat.html`
@@ -513,8 +553,8 @@ Beads marked *(exists)* are `suite-composition.md`'s, re-used and generalized ra
 | **0** | **Suite partition.** §5 in full. No source moves. **Done.** | `gts-x16f`, `gts-pamd` | — |
 | **1** | **Mechanism** — `suite-composition.md` stages 1–5, generalized from "the exporter" to "a feature": plugin contract + ADR *(gts-an8x, gts-3gw1 — closed)*, composer *(gts-qeis — closed)* + assertions *(`nuuts-no8` — closed)*, route registry *(gts-8v8w, gts-68vz — closed)*, namespace *(`nuuts-6f5` → `nuuts-zzk`, `EXP_`, D2)*, menu registry *(`nuuts-5w7` → `nuuts-cdd`)*. **Every still-open Phase 1 bead now lives in the NUUTS-Shell tracker** (moved 2026-09-22, §8.0 rule 1). | the existing beads | 0 |
 | **2** | **Action Item / shell measurement** (§3). **Done** — `gts-lrss`, `nuuts-phase2-measurement.md`. | — | 1 |
-| **3** | **Provenance + per-feature DEV targets** (§4, D1). Sub-app SHA in the ledger and `?cmd=version`; `devTargets` in `local.settings.json`; composer learns a feature subset. Deliverable: two features deployable to two DEV targets at once. | 1× `[IMP]`, 1× `[TST]` | 1 |
-| **4** | **Feature #1 — Format** (D6). **First step: cut the `nuuts-migrate/format` tag here over a clean working tree for Format's paths (§8.1) — `NUUTS-Shell` migrates from the tag, not from `HEAD`.** Then register Format as a sub-app, stand up its DEV target, and move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
+| **3** | **Provenance + per-feature DEV targets** (§4, D1). Sub-app SHA in the ledger and `?cmd=version`; `devTargets` in `local.settings.json`; composer learns a feature subset. Deliverable: two features deployable to two DEV targets at once. Provenance done 2026-09-23 (`nuuts-1px`/`hkf`/`526` + twins). DEV isolation reopened 2026-09-24 (HEAD-push targets did not isolate) and **fixed 2026-09-25**: a version-pinned named deployment per target (`nuuts-a0e` + twin `nuuts-3e4`, closed), pinning proven live. Feature-subset composition is first exercised live by Phase 4. | 5× `[IMP]`/`[INF]` + 5× `[TST]` | 1 |
+| **4** | **Feature #1 — Format** (D6). **Unblocked 2026-09-25** (Phase 3 isolation fix closed; `FORMAT-DEV` exists). **First step: cut the `nuuts-migrate/format` tag here over a clean working tree for Format's paths (§8.1) — `NUUTS-Shell` migrates from the tag, not from `HEAD`.** Then register Format as a sub-app, stand up its DEV target, and move its four GAS/HTML files + `gcformat_spec/` to `NUUTS-Format`. This phase proves the composer, the registries and the DEV targets against a real feature; treat mechanism defects found here as Phase 1 bugs. Cutover gate is §8's dispositioned drift diff. | 1× `[INF]` (register), 1× `[IMP]` (repo move), 1× `[TST]` (suite green against the Format DEV target) | 1, 3, gcformat-test-plan stages 2 + 6 |
 | **5** | **Feature #2 — Export.** **First step: cut the `nuuts-migrate/export` tag here and migrate the export file set — `nuuts-ig9` (§8.1).** Register as a sub-app *(gts-6zed, gts-lxfg — open)*; the sub-app test surface pair *(gts-8xef, gts-tygg)* was **closed as stale 2026-09-22**. Then move to its own repo. The two remaining `gts-` beads are program-level and still in this tracker, labelled `repo:nuuts-shell`; each moves to the `nuuts-` tracker when it is claimed. The `EXP_` namespace rename runs in `NUUTS-Shell` against the tagged source, after the migration, not before it. **Owns the whole export-test question** (§6a) — first step, before anything else, is the baseline run. May run in parallel with Phase 4 once Phase 3 lands. | existing beads + 1× `[INF]` (baseline), 1× `[IMP]` (repo move), 1× `[TST]` (classification + entry points) | 1, 3 |
 | **6** | **Feature #3 — Action Item.** **First step: cut the `nuuts-migrate/action` tag here (§8.1), and populate `action.paths` in `nuuts-manifest.json` — it is deliberately empty until this phase decides.** Scope set by Phase 2: **`WebApp.js` must be split**, and the `Team*`/`DocView`/`Admin` classification is this phase's to decide. Last and largest; the residue left in the shell after the other two moves *is* this feature. | TBD from `gts-lrss` | 2, 4, 5 |
 | **C** | **Cutover.** Point the Marketplace listing at the new script project's deployment — without a rehearsed procedure (D7); migrate Application Configuration; confirm existing installs and granted scopes survive. Discharge §8's drift list, retire the old TEST/PROD deployments, archive this repo. Per D8, the gate adds: (i) the Marketplace SDK repoint to NUUTS-Shell's named PROD deployment (`nuuts-9lc`, human-performed), (ii) add-on surface smoke (menu, sidebar, hover/link-preview card, `universalActions`), (iii) every add-on-surface test that was deferred pending this phase now runs. **The repoint disables GActionSheet's add-on surfaces for users at the same moment** — readiness is therefore a preference (everything working as well as possible without the add-on first, per feature, with an owner waiver path), not just a mechanical check. **Gate: the drift list is empty or every entry is explicitly dispositioned**, and `nuuts-9lc`'s own acceptance criteria are met or waived. | 1× `[INF]` (drift discharge), 1× `[IMP]` (listing + config migration), 1× `[TST]` (post-cutover smoke against PROD identity) | 4, 5, 6 |
@@ -540,6 +580,45 @@ that bead, not as a follow-on.
 3 — separate DEV targets, disjoint file sets, disjoint suites. D6 orders which one's completion is
 treated as the mechanism's *proof*, not which one may be *started*. Phase 6 waits for both, because
 its scope is defined by what is left.
+
+### 7a. Stage protocol
+
+A **stage** is one unblocked slice of the next phase on the critical path, taken to a checkpoint in
+one session. Every stage runs this protocol. It cites skills and rules rather than restating them.
+It exists because Phase 3 closed every bead with its AC met, yet the phase deliverable was still
+false (the shared-HEAD DEV targets, 2026-09-24).
+
+**Entry gate** (before any code):
+1. **Reconcile.** `bd prime`/`bd ready` against §0. If they disagree, fix §0 first.
+2. **Debt.** Run the `technical-debt` skill. P0/P1 `[FIX]` beads, new test failures and lint growth
+   need an owner proceed / address / defer; debt is never carried forward silently.
+3. **Deliverable review.** For each bead about to start, ask: *if every AC passes, is this phase's
+   deliverable actually true?* Check the AC against the platform (GAS: one HEAD per script
+   project, `/dev` serves HEAD, add-on single slot, quotas, auth scopes), not just its wording. A
+   gap is fixed in the AC, or filed as beads, before anyone codes.
+4. **Contracts.** Each twin pair has its pre-code contract in the `[IMP]` bead (NUUTS-Shell
+   `CLAUDE.md` §Testing Strategy).
+5. **Owner decisions.** Anything that needs one stops the stage until the owner decides; it is never
+   guessed.
+
+**Execution:** `[IMP]`/`[INF]` and `[TST]` work is done by separate agents under NUUTS-Shell
+`CLAUDE.md`'s twin-ticket and no-shared-context rules. An `[IMP]` bead closes with a **FROZEN
+BEHAVIOUR** note, and its twin tests against that note alone. A skipped test has a bead. A spec
+mismatch becomes a `[FIX]` bead, not an edit to the implementation.
+
+**Exit gate** (before the checkpoint):
+1. `pnpm run lint` has no new errors or warnings, and `pnpm run test:regression` (`H13`) has no new
+   failures; every pre-existing failure maps to an open bead. Record the counts in the closing
+   notes.
+2. At least one claim per agent report (a file, a command output or a bead note) is checked
+   directly.
+3. Update the §0 row, the phase narrative, the §7 row and the "current as of" date. A status the
+   evidence does not support is downgraded, not kept.
+4. Update NUUTS-Shell docs per its placement rules, using `doc-trigger-check`.
+5. In bd, close finished beads, file follow-ups, and refresh the phase memory (`bd remember`).
+6. If a gate found rework or a design miss, run `lessons-learned` CAPTURE.
+7. **Checkpoint:** report beads closed and opened, test counts, debt, owner actions and proposed
+   commit commands. Do not commit and do not start the next stage.
 
 ---
 
