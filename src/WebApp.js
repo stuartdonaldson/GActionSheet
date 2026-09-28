@@ -2160,10 +2160,17 @@ function _gcFormatExecute(docId, validation, range, options, saveOperations, sha
   // `format` run, not only when a caller explicitly opts in via
   // options.docStatus. Explicit options.docStatus still works standalone
   // (e.g. a `report`-only call) for callers that want the index refreshed
-  // without reformatting. Missing "Doc Format Status" tab is a soft no-op
-  // (_gcFormatBuildDocStatusReport returns {ok:false, reason}), never a
-  // failure of the format call itself.
-  var wantDocStatus   = !!(ops.format || (options && options.docStatus === true));
+  // without reformatting. Missing "Doc Format Status" tab is created rather
+  // than a no-op as of gts-xe1w (2026-09-22) -- see
+  // _gcFormatBuildDocStatusReport/_gcFmtCreateDocStatusTab.
+  //
+  // gts-xe1w (2026-09-22): an explicit `options.docStatus === false` now
+  // overrides `ops.format` -- the dialog's new "Update the Doc Format
+  // Status tab" checkbox (default checked) must be able to turn this off
+  // even while other formatting operations run. Every existing caller that
+  // omits options.docStatus is unaffected (still implied by `ops.format`).
+  var docStatusOption = options && options.docStatus;
+  var wantDocStatus    = (docStatusOption === false) ? false : !!(ops.format || docStatusOption === true);
   var docStatusApiDoc = null;
   if (wantDocStatus) {
     try {
@@ -2252,7 +2259,7 @@ function _gcFormatExecute(docId, validation, range, options, saveOperations, sha
   var stripped = [];
   if (ops.format) {
     try {
-      var stripResult = _gcFormatApplyStrip(doc, docId, range, dryRun);
+      var stripResult = _gcFormatApplyStrip(doc, docId, range, dryRun, options);
       applied['strip'] = stripResult.applied;
       stripped         = stripResult.stripped;
       progress({ strip: stripResult.applied });
@@ -2715,8 +2722,23 @@ function _handleGcFormatRun(payload) {
       docId: docId, stageIndex: s, totalStages: stages.length, stage: stage.id, dryRun: dryRun
     });
 
+    // gts-xe1w: this single gc_format_run call still loops internally, one
+    // _gcFormatExecute per engine stage (same shared `doc` snapshot) -- an
+    // explicit `options.docStatus === true` (the dialog's default-checked
+    // "Update the Doc Format Status tab" row) would otherwise fire on EVERY
+    // stage that reaches _gcFormatExecute's wantDocStatus check, rebuilding
+    // the tab once per stage instead of once for the whole run. Pin it to
+    // fire on the LAST stage only in that case. An explicit `false` and the
+    // implicit (omitted) ops.format-only fallback both pass through
+    // unchanged -- neither has this multi-fire risk, and callers that never
+    // set options.docStatus (every pre-existing one) see no behavior change.
+    var stageOptions = payload.options;
+    if (stageOptions && stageOptions.docStatus === true) {
+      stageOptions = Object.assign({}, stageOptions, { docStatus: isLastStage });
+    }
+
     stageResult = _gcFormatExecute(
-      docId, stageValidation, payload.range, payload.options, validation.list,
+      docId, stageValidation, payload.range, stageOptions, validation.list,
       doc, // shared snapshot — one Docs.Documents.get for the whole run
       function (delta) {
         for (var k in delta) { if (Object.prototype.hasOwnProperty.call(delta, k)) mergedApplied[k] = delta[k]; }

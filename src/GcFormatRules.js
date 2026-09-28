@@ -600,6 +600,14 @@ var _GC_FORMAT_RULE_LABELS = {
  * union themselves — group membership is what marks a row locked/non-togglable, not
  * a client-side special case.
  *
+ * `optionKey` (gts-xe1w, 2026-09-22): marks a row that does NOT contribute to
+ * `operations` at all (`operations: []`) but instead sets `options[optionKey]`
+ * on the request to the row's checked state — today only 'doc_status' ->
+ * `options.docStatus`. `defaultChecked: true` is this row's own initial state
+ * (independent of `state.savedOperations` history, unlike every other row's
+ * "applied last run" default) — it is a report toggle, not part of the set of
+ * document-mutating operations "Re-apply (GC)" replays.
+ *
  * `ruleIds` are keys into _GC_FORMAT_RULE_LABELS — used for the label-provenance
  * invariant (gts-atpv.30 AC5): the union of every row's ruleIds must equal
  * _GC_FORMAT_RULE_LABELS's key set minus ids intentionally covered by no row,
@@ -617,7 +625,7 @@ var _GC_FORMAT_PICKER_GROUPS = [
   { id: 'whole_document', label: 'Whole document', note: 'page and style definitions' },
   { id: 'selected_text',  label: 'Selected text',  note: 'paragraph by paragraph' },
   { id: 'always',         label: 'Always, when anything above is selected', note: '' },
-  { id: 'checks_only',    label: 'Checks only',    note: 'never changes the document' }
+  { id: 'report_only',    label: 'Report',         note: 'read-only' }
 ];
 
 var _GC_FORMAT_PICKER_ROWS = [
@@ -634,16 +642,24 @@ var _GC_FORMAT_PICKER_ROWS = [
           'manually refreshed in Google Docs — Docs regenerates its own entry formatting on ' +
           'refresh — so re-running the format command fixes it again, the same as any other ' +
           'manual edit.' },
+  // Dark-text correction (owner decision, 2026-09-24): near-black text is
+  // forced to true black as part of the style rows below, not Doc Format
+  // Status. `optionKey` alongside `operations` -- the row still contributes
+  // its operations, and its checked state gates the correction per paragraph
+  // style (options.darkTextNormal / options.darkTextHeadings, read by
+  // _gcFormatApplyStrip) so e.g. a lead-in-only run never recolors text.
   { id: 'body_text_style', group: 'whole_document', operations: ['document_styles', 'format'],
-    ruleIds: ['3', '5', '7', '8'], label: 'Body text style',
+    optionKey: 'darkTextNormal',
+    ruleIds: ['3', '5', '7', '8'], label: 'Normal Text style',
     desc: '12pt Times New Roman, left-aligned with a ragged right edge, single line spacing, ' +
-          '12pt of space after each paragraph. Redefines Normal Text for the whole document ' +
-          'and clears manual overrides inside it.' },
+          '12pt of space after each paragraph. Redefines Normal Text for the whole document. ' +
+          'Forces dark / near-black text to black.' },
   { id: 'heading_style', group: 'whole_document', operations: ['document_styles', 'format'],
+    optionKey: 'darkTextHeadings',
     ruleIds: ['4', '4a', '4b', '6a'], label: 'Heading style',
     desc: 'Headings 1-4: bold, black, centered, Times New Roman at 16/15/14/13pt, ' +
           'single-spaced with 12pt after. Redefines the heading styles document-wide — it ' +
-          'does not change which paragraphs are headings.' },
+          'does not change which paragraphs are headings. Forces dark / near-black text to black.' },
 
   { id: 'promote_titles', group: 'selected_text', operations: ['structure'], ruleIds: ['6'],
     label: 'Promote Policy / Procedure titles to headings', scopeTag: true,
@@ -676,18 +692,28 @@ var _GC_FORMAT_PICKER_ROWS = [
     // Format Status tab, gts-atpv.57). Stale user-facing text corrected to
     // match.
     desc: 'Clears hand-applied font, size and bold overrides so the styles above actually take ' +
-          'effect. Colour and strikethrough are left alone — they\'re editorial review markup, ' +
+          'effect. Colour (apart from the near-black correction above) and strikethrough are left ' +
+          'alone — they\'re editorial review markup, ' +
           'flagged instead in the Doc Format Status tab. Italic, underline, superscript, links, ' +
-          'highlighting and box borders are also kept. Not optional: without it, "Body text ' +
+          'highlighting and box borders are also kept. Not optional: without it, "Normal Text ' +
           'style" and "Heading style" report as applied while the document does not visibly ' +
           'change.' },
 
-  { id: 'bibliography', group: 'checks_only', operations: ['report'], ruleIds: ['10'],
-    label: 'Bibliography is in alphabetical order', desc: '' },
-  { id: 'footnotes', group: 'checks_only', operations: ['report'], ruleIds: ['11'],
-    label: 'No footnotes are used', desc: '' },
-  { id: 'internal_links', group: 'checks_only', operations: ['report'], ruleIds: ['11a'],
-    label: 'Internal links all resolve', desc: '' }
+  // gts-xe1w (2026-09-22): the three former 'checks_only' rows (bibliography/
+  // footnotes/internal_links) are gone as checkboxes -- those checks (rules
+  // 10/11/11a) always run as part of the Doc Format Status tab, one finding
+  // per section where the issue is found, instead of being independently
+  // selectable. This row is what turns that reporting on; it does not map to
+  // an engine `operations` id (operations: [] — see `optionKey` below), it
+  // maps directly to the request's `options.docStatus`. `defaultChecked`
+  // (not `locked`) means an operator CAN turn it off, unlike 'strip'.
+  { id: 'doc_status', group: 'report_only', operations: [], optionKey: 'docStatus',
+    ruleIds: ['10', '11', '11a'], defaultChecked: true,
+    label: 'Update the "Doc Format Status" tab',
+    desc: 'Refreshes the "Doc Format Status" tab with a per-section index: bibliography ' +
+          'alphabetical order, footnotes, broken internal links, plus the existing colored-text/' +
+          'strikethrough/comment/table/bordered-paragraph review flags. Creates the tab if it ' +
+          'does not already exist.' }
 ];
 
 /**
@@ -900,10 +926,12 @@ function _gcFmtStyleSpec(styleId) {
     bold:            isHeading,
     foregroundColor: { red: 0, green: 0, blue: 0 },
     alignment:       isHeading ? 'CENTER' : 'START',
-    // Rule 7, revised 2026-09-22 (owner decision): Docs API expresses line
-    // spacing as a percentage of single (100=Single, 150=1.5, 200=Double);
-    // 115 is Docs' own "1.15" preset, not single-spaced.
-    lineSpacing:     115,
+    // Rule 7, revised 2026-09-22 (owner decision, superseded same day): Docs
+    // API expresses line spacing as a percentage of single (100=Single,
+    // 150=1.5, 200=Double). Normal text reverts to 100 (single/1.0) -- the
+    // 115 ("1.15" preset) experiment from earlier the same day is kept for
+    // headings only, where it was never in question.
+    lineSpacing:     isHeading ? 115 : 100,
     spaceAbovePt:    spacing.above,
     spaceBelowPt:    spacing.below,
     // Rule 4c (house style, 2026-09-22): headings are never indented --
@@ -1707,11 +1735,16 @@ function _gcFmtParagraphIsPolicyStatementLabel(element) {
  * — never referenced by any field mask this function builds — and any run
  * whose `textStyle.link` is set (hyperlink appearance).
  *
+ * @param {?Object} options  {darkTextNormal, darkTextHeadings} -- false turns
+ *   the near-black -> black correction off for that paragraph class; omitted
+ *   means on.
  * @return {Object} { applied: <count>, stripped: [{property, locator}] }
  *   `stripped` feeds gts-atpv.9's change report (OD1 visibility requirement).
  */
-function _gcFormatApplyStrip(doc, docId, range, dryRun) {
+function _gcFormatApplyStrip(doc, docId, range, dryRun, options) {
   var picked   = _gcFormatPickElements(doc, range).picked;
+  var darkNormal   = !(options && options.darkTextNormal === false);
+  var darkHeadings = !(options && options.darkTextHeadings === false);
   var requests = [];
   var stripped = [];
   var count    = 0;
@@ -1948,6 +1981,20 @@ function _gcFormatApplyStrip(doc, docId, range, dryRun) {
       // strip to begin with (Docs' direct-formatting override model has no
       // per-style "strikethrough spec" to strip against); this removes the
       // one place color WAS being forced.
+      //
+      // Exception (owner decision, 2026-09-24): a near-black-but-non-zero
+      // color (_gcFmtIsNearBlack -- e.g. export rounding leaving #010101)
+      // is not editorial markup; it is forced to true black, gated per
+      // paragraph style by the "Normal Text style"/"Heading style" rows
+      // (options.darkTextNormal/darkTextHeadings; omitted = on). A genuine
+      // color is still never touched. Moved here from the Doc Format Status
+      // report, which is read-only again.
+      var darkWanted = _gcFmtIsHeadingStyle(namedStyleType) ? darkHeadings : darkNormal;
+      if (darkWanted && _gcFmtIsNearBlack(ts.foregroundColor)) {
+        runFields.push('foregroundColor');
+        textStyle.foregroundColor = { color: { rgbColor: { red: 0, green: 0, blue: 0 } } };
+        rPresent.push('foregroundColor');
+      }
 
       if (!runFields.length) continue;
 
@@ -2601,19 +2648,23 @@ function _gcFormatBuildChangeReport(stripped) {
  * is frozen. Word-count thresholds and idempotency ARE specifiable and are
  * enforced exactly as the AC states.
  *
- * Never called from the `document_styles`/`page_setup`/`structure`/`format`
- * branches above -- only from the `report` branch, gated on
- * `options.docStatus === true`. This is the one path in `report` that
- * mutates (see _gcFormatExecute's own comment for the exception), and it
- * only ever mutates the separate "Doc Status" tab, never the source tabs.
+ * Gated on `wantDocStatus` in `_gcFormatExecute` (`ops.format`, or an
+ * explicit `options.docStatus`) -- independent of `ops.report`/`ops.format`
+ * individually. This is one of the few paths in this file that mutates
+ * outside the resolved range, and it only ever touches the separate
+ * "Doc Format Status" tab, never a source tab. (The 2026-09-23 dark-text
+ * correction that briefly mutated source tabs from here moved to
+ * _gcFormatApplyStrip on 2026-09-24 -- owner decision, it belongs to the
+ * Normal Text / Heading style rows, not this report.)
  * ========================================================================== */
 
-// Renamed from 'Doc Status' (owner live-review finding, 2026-09-21) -- the
-// pre-existing tab (manually created by the operator; addDocumentTab is
-// Developer-Preview-only, see this bead's own header note) must be renamed
-// to match in the Google Docs UI, or the feature disables itself the same
-// way it does for any other missing tab (_gcFormatBuildDocStatusReport
-// returns {ok:false, reason:'no tab titled ...'}).
+// Renamed from 'Doc Status' (owner live-review finding, 2026-09-21).
+// gts-xe1w (2026-09-22): the tab no longer has to be manually created first
+// -- `_gcFormatBuildDocStatusReport` now creates it via the Docs API
+// `addDocumentTab` batchUpdate request when missing (`_gcFmtCreateDocStatusTab`,
+// unverified against the live API as of this change; falls back to the
+// original soft no-op, {ok:false, reason:'no tab titled ...'}, if creation
+// is rejected).
 var GC_FMT_DOC_STATUS_TAB_TITLE  = 'Doc Format Status';
 var GC_FMT_DOC_STATUS_THRESHOLDS = { strikethrough: 5, colored: 50, comments: 3 };
 var GC_FMT_DOC_STATUS_INDENT_PT_PER_LEVEL = 18;
@@ -2625,6 +2676,16 @@ var GC_FMT_DOC_STATUS_EXCERPT_WORDS = 12;
 // (1 = Heading 1); a level with no entry here (Heading 4+) gets no
 // spaceAbove assertion, same as today.
 var GC_FMT_DOC_STATUS_HEADING_SPACE_ABOVE_PT = { 1: 12, 2: 9, 3: 6 };
+// Dark-text threshold (owner decision, 2026-09-23, supersedes the earlier flat
+// 0.1 cutoff): a channel value at or under 0x44 (68/255) is "still effectively
+// black" -- above it on ANY channel, the run is a genuine "Colored Text"
+// finding (preserved, never corrected). At/under it on every channel but not
+// literally (0,0,0), the run is a black-ish artifact (e.g. export rounding
+// leaving a run at #010101) -- not reported here; forced to true black by
+// _gcFormatApplyStrip when the Normal Text / Heading style row is checked.
+// See _gcFmtDocStatusIsColored/_gcFmtIsNearBlack.
+var GC_FMT_DARK_TEXT_MAX_CHANNEL_HEX = 0x44;
+var GC_FMT_DARK_TEXT_MAX_CHANNEL     = GC_FMT_DARK_TEXT_MAX_CHANNEL_HEX / 255;
 
 /** Finds the tab whose tabProperties.title is exactly "Doc Format Status", anywhere
  *  in the tab tree (reuses Procedure-Exporter.js's flattenTabs_ — same
@@ -2636,6 +2697,42 @@ function _gcFmtFindDocStatusTab(apiDoc) {
     if (props && props.title === GC_FMT_DOC_STATUS_TAB_TITLE) return all[i];
   }
   return null;
+}
+
+/**
+ * Creates the "Doc Format Status" tab when it doesn't already exist
+ * (gts-xe1w, 2026-09-22 request: the checkbox that turns this report on must
+ * also be able to create its own destination, not just refresh a
+ * pre-existing one). Uses the Docs API `addDocumentTab` batchUpdate request
+ * -- NOT used anywhere else in this codebase before this change; the only
+ * prior mention of it here (this function's neighbor comment, 2026-09-21)
+ * flagged it Developer-Preview-only and unrelied-upon. **Unverified against
+ * the live Docs API in this session** (no deploy/live-test round trip was
+ * run) -- wrapped so a rejection or an unsupported request shape degrades to
+ * the pre-existing soft no-op ({ok:false, reason}) instead of failing the
+ * whole GC Format run. gts-xe1w's hardening [TST] must confirm this against
+ * TEST before this disposition is trusted further.
+ *
+ * @param {string} docId
+ * @return {Object|null} the newly created tab resource (freshly re-fetched
+ *   with includeTabsContent), or null if creation failed/was rejected.
+ */
+function _gcFmtCreateDocStatusTab(docId) {
+  try {
+    withGasRetry('GcFormatRules._gcFmtCreateDocStatusTab:create', function () {
+      return Docs.Documents.batchUpdate({
+        requests: [{ addDocumentTab: { title: GC_FMT_DOC_STATUS_TAB_TITLE } }]
+      }, docId);
+    });
+  } catch (err) {
+    GasLogger.log('gcformat.docStatus.tabCreateFailed', { docId: docId, error: err.message });
+    return null;
+  }
+
+  var refetched = withGasRetry('GcFormatRules._gcFmtCreateDocStatusTab:refetch', function () {
+    return Docs.Documents.get(docId, { includeTabsContent: true });
+  });
+  return { apiDoc: refetched, tab: _gcFmtFindDocStatusTab(refetched) };
 }
 
 /** Plain concatenated text of a paragraph's textRun elements (autoText/
@@ -2774,18 +2871,42 @@ function _gcFmtExcerpt(text) {
  * gray text from every finding regardless of word count, confirmed live
  * against a red-colored bylaws passage that never surfaced in the Doc
  * Format Status tab). A run counts as "colored" when ANY channel exceeds
- * 0.1 -- i.e. not effectively black (0,0,0). Returns the raw rgb object
- * (not a symbolic name) so the caller can both total the word count AND
- * duplicate the exact color onto the finding's excerpt in the report tab,
- * rather than naming the color. Pure heuristic; not a Google Docs
- * theme-color lookup.
+ * GC_FMT_DARK_TEXT_MAX_CHANNEL (0x44/255, owner decision 2026-09-23,
+ * supersedes the original 0.1 cutoff) -- i.e. not effectively black
+ * (0,0,0). Returns the raw rgb object (not a symbolic name) so the caller
+ * can both total the word count AND duplicate the exact color onto the
+ * finding's excerpt in the report tab, rather than naming the color. Pure
+ * heuristic; not a Google Docs theme-color lookup.
+ *
+ * At/under the threshold on every channel, the run is NOT "colored" here --
+ * see _gcFmtIsNearBlack for that complementary bucket (near-black,
+ * non-zero -- forced to true black by _gcFormatApplyStrip).
  */
 function _gcFmtDocStatusIsColored(foregroundColor) {
   var rgb = foregroundColor && foregroundColor.color && foregroundColor.color.rgbColor;
   if (!rgb) return null;
   var r = rgb.red || 0, g = rgb.green || 0, b = rgb.blue || 0;
-  if (r > 0.1 || g > 0.1 || b > 0.1) return rgb;
+  if (r > GC_FMT_DARK_TEXT_MAX_CHANNEL || g > GC_FMT_DARK_TEXT_MAX_CHANNEL || b > GC_FMT_DARK_TEXT_MAX_CHANNEL) return rgb;
   return null;
+}
+
+/**
+ * Complementary bucket to _gcFmtDocStatusIsColored (owner decision,
+ * 2026-09-23): an explicit foreground color whose channels are all at/under
+ * GC_FMT_DARK_TEXT_MAX_CHANNEL (so NOT "colored") but not literally
+ * (0,0,0) either -- e.g. Docs/Word export rounding leaving a run at
+ * #010101 instead of true black. Returns the raw rgb object, or null.
+ * Every match is force-corrected to true black by _gcFormatApplyStrip
+ * (gated by the Normal Text / Heading style rows), unlike a "colored"
+ * match, which is only ever reported.
+ */
+function _gcFmtIsNearBlack(foregroundColor) {
+  var rgb = foregroundColor && foregroundColor.color && foregroundColor.color.rgbColor;
+  if (!rgb) return null;
+  var r = rgb.red || 0, g = rgb.green || 0, b = rgb.blue || 0;
+  if (r > GC_FMT_DARK_TEXT_MAX_CHANNEL || g > GC_FMT_DARK_TEXT_MAX_CHANNEL || b > GC_FMT_DARK_TEXT_MAX_CHANNEL) return null;
+  if (r === 0 && g === 0 && b === 0) return null; // already true black -- nothing to correct
+  return rgb;
 }
 
 /**
@@ -2829,6 +2950,12 @@ function _gcFmtDocStatusScanParas(section) {
  * run's raw rgb object) so `_gcFmtDocStatusBuildBlob`/the report writer can
  * paint the excerpt in the actual source color instead of naming it (owner
  * decision, 2026-09-22 -- "you don't need to name it").
+ *
+ * Near-black text (`_gcFmtIsNearBlack`) is neither counted nor reported
+ * here -- its correction lives in _gcFormatApplyStrip (2026-09-24).
+ *
+ * @param {Array} paras
+ * @return {Array} findings
  */
 function _gcFmtDocStatusMarkupFindings(paras) {
   var totals   = { strikethrough: 0, colored: 0 };
@@ -2838,7 +2965,8 @@ function _gcFmtDocStatusMarkupFindings(paras) {
   for (var i = 0; i < paras.length; i++) {
     var elements = (paras[i].elements) || [];
     for (var e = 0; e < elements.length; e++) {
-      var tr = elements[e].textRun;
+      var element = elements[e];
+      var tr = element.textRun;
       if (!tr) continue;
       var style = tr.textStyle || {};
       var text  = (tr.content || '').replace(/\n+$/, '');
@@ -2912,9 +3040,60 @@ function _gcFmtDocStatusBrokenLinkFindings(paras, namedRanges) {
       var linkText = (tr.content || '').replace(/\n+$/, '').trim();
       findings.push({
         type: 'broken_link',
-        text: 'Broken link: "' + (linkText || '(no visible text)') + '" — target not found'
+        // gts-xe1w (2026-09-22, owner format): "Internal Link [<text>] target
+        // does not exist." — supersedes the earlier 'Broken link: "..."' text.
+        text: 'Internal Link [' + (linkText || '(no visible text)') + '] target does not exist.'
       });
     }
+  }
+  return findings;
+}
+
+/**
+ * Section-scoped footnote findings (gts-xe1w, mirrors rule 11's doc-wide
+ * `_gcFmtReportFootnotes` -- same detection, scanned off the section's own
+ * paragraphs so the finding lands next to the section it's actually in,
+ * same reasoning as `_gcFmtDocStatusBrokenLinkFindings` above). One finding
+ * per section carrying that section's own count; never mutates.
+ */
+function _gcFmtDocStatusFootnoteFindings(paras) {
+  var count = 0;
+  for (var i = 0; i < paras.length; i++) {
+    var elements = (paras[i].elements) || [];
+    for (var e = 0; e < elements.length; e++) {
+      if (elements[e].footnoteReference) count++;
+    }
+  }
+  if (!count) return [];
+  return [{ type: 'footnote', text: 'Footnote(s): ' + count + ' reference(s) in this section' }];
+}
+
+/**
+ * Section-scoped bibliography-order findings (gts-xe1w, mirrors rule 10's
+ * doc-wide `_gcFmtReportBibliography` -- same sort-key/adjacent-pair logic
+ * and section boundary, reused here in the form the scanner already carries:
+ * a section IS the span between one heading and the next, so "the section
+ * titled Bibliography" replaces the doc-wide heading-search). Only applies
+ * to a section whose title is exactly "Bibliography" (case-insensitive) --
+ * every other section produces no findings.
+ */
+function _gcFmtDocStatusBibliographyFindings(section) {
+  if (!section.title || section.title.trim().toLowerCase() !== 'bibliography') return [];
+
+  var findings = [];
+  var prevKey  = null;
+  for (var i = 0; i < section.paras.length; i++) {
+    var text = _gcFmtDocStatusParaText(section.paras[i]).replace(/\n+$/, '').trim();
+    if (!text) continue; // blank paragraphs don't participate
+
+    var key = _gcFmtBiblioSortKey(text);
+    if (prevKey !== null && key < prevKey) {
+      findings.push({
+        type: 'bibliography_order',
+        text: 'Bibliography entry out of alphabetical order: "' + _gcFmtExcerpt(text) + '"'
+      });
+    }
+    prevKey = key;
   }
   return findings;
 }
@@ -3309,8 +3488,23 @@ function _gcFormatBuildDocStatusReport(docId, dryRun, preFetchedApiDoc) {
   });
 
   var statusTab = _gcFmtFindDocStatusTab(apiDoc);
+  var created   = false;
   if (!statusTab) {
-    return { ok: false, reason: 'no tab titled "' + GC_FMT_DOC_STATUS_TAB_TITLE + '" found' };
+    // gts-xe1w: the checkbox default is "create it if missing" -- dryRun
+    // still creates nothing (mirrors every other mutating path in this
+    // file), it just reports what would happen.
+    if (dryRun) {
+      return { ok: false, reason: 'no tab titled "' + GC_FMT_DOC_STATUS_TAB_TITLE +
+        '" found (dry run — would be created)' };
+    }
+    var createResult = _gcFmtCreateDocStatusTab(docId);
+    if (!createResult || !createResult.tab) {
+      return { ok: false, reason: 'no tab titled "' + GC_FMT_DOC_STATUS_TAB_TITLE +
+        '" found, and creating it failed' };
+    }
+    apiDoc    = createResult.apiDoc;
+    statusTab = createResult.tab;
+    created   = true;
   }
   var statusTabId = statusTab.tabProperties.tabId;
 
@@ -3341,6 +3535,8 @@ function _gcFormatBuildDocStatusReport(docId, dryRun, preFetchedApiDoc) {
     var scanParas       = _gcFmtDocStatusScanParas(section);
     var findings        = _gcFmtDocStatusMarkupFindings(scanParas)
       .concat(_gcFmtDocStatusBrokenLinkFindings(scanParas, namedRanges))
+      .concat(_gcFmtDocStatusFootnoteFindings(scanParas))
+      .concat(_gcFmtDocStatusBibliographyFindings(section))
       .concat(_gcFmtDocStatusBorderGroupFindings(scanParas))
       .concat(_gcFmtDocStatusTableFindings(section.tables));
     findings = findings.concat(_gcFmtDocStatusCommentFinding(commentsBySection[idx]));
@@ -3380,6 +3576,7 @@ function _gcFormatBuildDocStatusReport(docId, dryRun, preFetchedApiDoc) {
   var content    = body.content || [];
   var bodyEnd    = content.length ? content[content.length - 1].endIndex : 2;
   var requests   = [];
+
 
   if (bodyEnd > 2) {
     requests.push({
@@ -3497,7 +3694,7 @@ function _gcFormatBuildDocStatusReport(docId, dryRun, preFetchedApiDoc) {
   }
 
   return {
-    ok: true, written: entries.length, tabId: statusTabId, dryRun: !!dryRun,
+    ok: true, written: entries.length, tabId: statusTabId, dryRun: !!dryRun, created: created,
     commentsSeen: allComments.length, commentsUnresolved: comments.length,
     commentsMatched: commentsBySection.reduce(function (n, arr) { return n + arr.length; }, 0),
     commentsBySectionCounts: commentsBySection.map(function (arr) { return arr.length; }).filter(function (n) { return n > 0; }),

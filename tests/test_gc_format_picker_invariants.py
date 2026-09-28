@@ -421,19 +421,28 @@ class TestDialogUiInvariants:
     # AC1's approved outcome-grouped rows -> expected derived operations
     # (one representative row per group named in AC1's own mapping; the
     # collapsed document_styles rows also cover AC2 in the same assertion).
+    # gts-xe1w (2026-09-22): 'bibliography'/'footnotes'/'internal_links' rows
+    # are gone — those checks (rules 10/11/11a) now run unconditionally as
+    # part of Doc Format Status generation instead of being independently
+    # selectable, so there is no longer a row whose derived `operations` is
+    # {'report'}. 'doc_status' replaces them in _ALL_ROW_IDS but is NOT
+    # addable to _EXPECTED_DERIVATION the same way: it derives operations: []
+    # (it maps to options.docStatus, not to the engine `operations` union),
+    # and the dialog refuses to run with zero derived operations at all
+    # ("Choose at least one item first") — there is no single-row selection
+    # of it alone to preview/derive against.
     _EXPECTED_DERIVATION = [
         ("page_margins", {"page_setup"}),
         ("body_text_style", {"document_styles", "format"}),   # AC2: strip implied
         ("heading_style", {"document_styles", "format"}),     # AC2: strip implied
         ("promote_titles", {"structure"}),
         ("bold_leadin", {"format"}),
-        ("bibliography", {"report"}),
     ]
 
     _ALL_ROW_IDS = [
         "page_margins", "footer_pagination", "body_text_style", "heading_style",
         "promote_titles", "bold_leadin", "list_spacing", "cleanup",
-        "strip", "bibliography", "footnotes", "internal_links",
+        "strip", "doc_status",
     ]
 
     @pytest.mark.parametrize("row_id,expected_ops", _EXPECTED_DERIVATION)
@@ -490,14 +499,18 @@ class TestDialogUiInvariants:
         """AC4 runtime half: every label rendered in the live per-rule
         results list, after a real run, is a verbatim member of the served
         ruleLabels map — not a value the dialog invented. Uses the
-        'bibliography' check-only row (report operation, mutates nothing) so
-        this can run as a real (non-dryRun) call without touching document
-        content, then inspects #ruleList's rendered <li> label spans.
+        'page_margins' row — a real (non-dryRun), idempotent, whole-document
+        call cheap enough to run for real here (gts-xe1w: the previous
+        'bibliography' check-only row this test used no longer exists —
+        those checks are no longer independently selectable — and its
+        replacement, 'doc_status', derives no `operations` at all so cannot
+        be select-alone-and-run the same way; see _EXPECTED_DERIVATION's own
+        comment), then inspects #ruleList's rendered <li> label spans.
         """
         try:
             dialog = _open_gc_format_dialog(browser_page, doc.doc_id)
             served_rule_labels = set(_dialog_context(settings, doc.doc_id)["ruleLabels"].values())
-            _set_only_row_checked(dialog, "bibliography", self._ALL_ROW_IDS)
+            _set_only_row_checked(dialog, "page_margins", self._ALL_ROW_IDS)
             dialog.locator("#runBtn").click()
             dialog.locator("#resultPanel h2").first.wait_for(state="visible", timeout=60000)
             rendered_labels = dialog.locator("#ruleList .ruleLabel").all_text_contents()
@@ -505,7 +518,7 @@ class TestDialogUiInvariants:
             diag = _capture_failure(browser_page, "gc-format-results-labels")
             raise TimeoutError(f"{e}\n{diag}") from e
 
-        assert rendered_labels, "no rule progress rows rendered after a real bibliography-only run"
+        assert rendered_labels, "no rule progress rows rendered after a real page_margins-only run"
         for label in rendered_labels:
             assert label in served_rule_labels, (
                 f"rendered results label {label!r} is not a member of the served ruleLabels "

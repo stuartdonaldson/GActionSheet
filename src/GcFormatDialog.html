@@ -214,7 +214,11 @@
       // (same convention the flat catalog used).
       var appliedLastRun = !!row.operations.length &&
         row.operations.every(function (op) { return savedOperations.indexOf(op) !== -1; });
-      var checked = row.locked || appliedLastRun || !savedOperations.length;
+      // `defaultChecked` (gts-xe1w): a row whose effect isn't one of the
+      // document-mutating `operations` (an `optionKey` row, e.g. 'doc_status')
+      // has no "applied last run" history to consult — it starts at its own
+      // declared default regardless of savedOperations.
+      var checked = row.locked || row.defaultChecked || appliedLastRun || !savedOperations.length;
       var tags = '';
       if (row.scopeTag) tags += '<span class="tag">' + (RANGE ? 'selection' : 'whole doc') + '</span>';
       if (row.locked) tags += '<span class="tag">always on</span>';
@@ -249,6 +253,24 @@
         row.operations.forEach(function (op) { opSet[op] = true; });
       });
       return Object.keys(opSet);
+    }
+
+    /**
+     * Rows with `optionKey` (gts-xe1w) contribute their checked state to
+     * `options[optionKey]` instead of to `operations` — today only
+     * 'doc_status' -> options.docStatus. Always sent explicitly (true or
+     * false), never omitted, so unchecking "Update the Doc Format Status
+     * tab" actually suppresses it even when a `format` row is also checked
+     * (_gcFormatExecute's wantDocStatus, WebApp.js).
+     */
+    function derivedOptions() {
+      var opts = {};
+      pickerRows.forEach(function (row) {
+        if (!row.optionKey) return;
+        var el = $('row_' + row.id);
+        opts[row.optionKey] = !!(el && el.checked);
+      });
+      return opts;
     }
 
     /* ---------------- run (gts-v4d7: one gc_format_run call + live polling) ---------------- */
@@ -394,7 +416,8 @@
           renderFailure('GC Format', (err && err.message) ? err.message : String(err), {});
         })
         .gcFmtDialogRun({
-          docId: DOC_ID, operations: operations, range: RANGE, dryRun: !!dryRun, opId: opId
+          docId: DOC_ID, operations: operations, range: RANGE, dryRun: !!dryRun, opId: opId,
+          options: derivedOptions()
         });
     }
 

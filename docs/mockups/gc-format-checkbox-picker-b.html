@@ -181,11 +181,11 @@
       <li class="row" data-op="document_styles" data-rules="3,5,7,8" data-strip="1">
         <input type="checkbox" checked>
         <div class="body">
-          <label>Body text style</label>
+          <label>Normal Text style</label>
           <div class="det">
             12pt Times New Roman, left-aligned with a ragged right edge, single line spacing,
-            12pt of space after each paragraph. Redefines Normal Text for the whole document and
-            clears manual overrides inside it.
+            12pt of space after each paragraph. Redefines Normal Text for the whole document.
+            Forces dark / near-black text to black.
           </div>
           <div class="spec">
             spec: “Left-justified, ragged right” · “Body text: 12pt Times New Roman” ·
@@ -298,7 +298,7 @@
           <div class="det">
             Clears hand-applied font, size, colour and bold so the styles above actually take
             effect. <b>Italic, underline, superscript, links, highlighting and box borders are
-            kept.</b> Not optional: without it, “Body text style” and “Heading style” report as
+            kept.</b> Not optional: without it, “Normal Text style” and “Heading style” report as
             applied while the document does not visibly change.
           </div>
           <div class="spec">spec: “Direct-formatting strip”</div>

@@ -4,6 +4,8 @@ STATUS: **preliminary / hand-curated snapshot**, not auto-generated.
 Generated: 2026-09-21, during work on gts-atpv.49 (Doc Format Status tab).
 Updated: 2026-09-21 (same day, later session) — added gts-atpv.50/.51 (bordered-
 paragraph/table exclusion + reporting) and the Troubleshooting quick-start below.
+Updated: 2026-09-23 — 8a lead-in cap raised 3→5 tokens; Doc Format Status color
+threshold changed to `0x44`, and a new "Dark Text" correction added (see below).
 Repo: /home/stuar/proj/GActionSheet, branch: test-framework-upgrade.
 
 ## Staleness — re-derive before trusting, if any of these are true
@@ -163,9 +165,11 @@ previously had no dedicated section.
   - **DOC STATUS TAB block** (~2384 to end of file, `gts-atpv.49`) — the
     "Doc Format Status" governance index tab:
     - `GC_FMT_DOC_STATUS_TAB_TITLE = 'Doc Format Status'` (renamed
-      2026-09-21 from `'Doc Status'` — **the operator's Google Docs tab must
-      be manually renamed to match**, addDocumentTab is Developer-Preview-only
-      so the tab is hand-created, never programmatically).
+      2026-09-21 from `'Doc Status'`). **As of gts-xe1w (2026-09-22) the tab
+      no longer has to be hand-created** — `_gcFmtCreateDocStatusTab` creates
+      it via the Docs API `addDocumentTab` batchUpdate request when missing
+      (unverified against the live API as of this change; falls back to the
+      prior soft no-op if the request is rejected).
     - `GC_FMT_DOC_STATUS_THRESHOLDS` = strikethrough:5, blue:100, green:50,
       comments:3 (word/thread counts before a finding line is emitted).
     - `GC_FMT_DOC_STATUS_HEADING_SPACE_ABOVE_PT` = {1:12, 2:9, 3:6} (added
@@ -180,7 +184,10 @@ previously had no dedicated section.
       the heading line itself surfaces too.
     - `_gcFmtDocStatusMarkupFindings` (strikethrough/blue/green),
       `_gcFmtDocStatusBrokenLinkFindings` (added 2026-09-21, section-local
-      rule-11a-equivalent, message includes visible link text),
+      rule-11a-equivalent; message changed gts-xe1w 2026-09-22 to
+      `Internal Link [<text>] target does not exist.`),
+      `_gcFmtDocStatusFootnoteFindings` / `_gcFmtDocStatusBibliographyFindings`
+      (added gts-xe1w — section-local rule-11/rule-10 equivalents),
       `_gcFmtDocStatusCommentFinding` (>=3 distinct unresolved comment
       threads), `_gcFmtDocStatusBorderGroupFindings` / `_gcFmtDocStatusTableFindings`
       (added gts-atpv.51 — one finding per CONTIGUOUS bordered-paragraph run /
@@ -188,6 +195,14 @@ previously had no dedicated section.
       row's cells>"`; exists so the gts-atpv.50 exclusion is a quick visual
       spot-check, not a silent gap) — all produce `{type, text}` findings at
       "content level" (one indent deeper than their heading).
+    - **Dark-text correction — MOVED 2026-09-24 (gts-atpv.60).** Threshold
+      `GC_FMT_DARK_TEXT_MAX_CHANNEL` (`0x44`/255): any channel above it is a
+      report-only "Colored Text" finding. Near-black-but-non-zero
+      (`_gcFmtIsNearBlack`, renamed from `_gcFmtDocStatusIsDark`) is no longer
+      handled by Doc Format Status at all — `_gcFormatApplyStrip` forces it to
+      black, gated by `options.darkTextNormal` / `options.darkTextHeadings`
+      (the `body_text_style` / `heading_style` rows' `optionKey`; omitted = on).
+      Doc Format Status is read-only w.r.t. source tabs again.
     - `section.tables` (gts-atpv.51) — `_gcFmtScanTabHeadingSections` now
       collects raw `table` structural elements per section (previously
       dropped, same as `tableOfContents` still is). Never descended into —
@@ -198,13 +213,15 @@ previously had no dedicated section.
       paragraphStyle/textStyle batchUpdate requests (indent by level*18pt,
       heading→link-to-heading, findings→bold).
   - Picker/UI wiring: `_GC_FORMAT_PICKER_ROWS` (~623) is the checkbox-to-
-    operations mapping the configurator (`src/GcFormatDialog.html`) reads —
-    **no docStatus checkbox exists there**; it's implicit/automatic now, not
-    user-toggleable.
-- `src/GcFormatDialog.html` — the actual live picker UI (payload:
-  `{docId, operations, range, dryRun, opId}` — no `options` sent today, so
-  `docStatus` can currently only be forced server-side via the `format`-op
-  auto-trigger, never passed explicitly from this UI).
+    operations mapping the configurator (`src/GcFormatDialog.html`) reads.
+    **As of gts-xe1w**, a `doc_status` row exists (group `report_only`,
+    `optionKey: 'docStatus'` instead of `operations`, `defaultChecked: true`)
+    — checkbox-toggleable, no longer implicit-only.
+- `src/GcFormatDialog.html` — the actual live picker UI (payload as of
+  gts-xe1w: `{docId, operations, range, dryRun, opId, options}` —
+  `options.docStatus` is now derived from the `doc_status` row's checked
+  state and sent explicitly on every run, so it can suppress the prior
+  `format`-op auto-trigger, not just add to it).
 - `docs/mockups/gc-format-checkbox-picker*.html` — static design mockups,
   NOT the live UI (that's GcFormatDialog.html). Two variants (engine-grouped
   vs outcome-grouped); outcome-grouped (`-b.html`) is closer to what's live.

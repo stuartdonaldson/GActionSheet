@@ -69,11 +69,13 @@ Docs/Word-generated metadata, not part of the paragraph's own text, so a coincid
 inside a list item (e.g. a list documenting "Northlake Policy 07: ...") must not turn that list
 item into a Heading 3/4.
 
-**7 — Line spacing within a paragraph.** `(GC 02-01, revised 2026-09-22 — see `gc-format.md` §8)`
-**1.15 lines**, not single-spaced: Docs API `paragraphStyle.lineSpacing=115` (its own percent-of-
-single scale, where 100=Single/150=1.5/200=Double — 115 is Docs' own "1.15" preset) on `Normal` and
-every heading style. Asserted at the named-style-definition level only (`_gcFormatApplyDocumentStyles`);
-a direct per-paragraph `lineSpacing` override is not reset by the per-element convergence walk.
+**7 — Line spacing within a paragraph.** `(GC 02-01, revised 2026-09-22 — see `gc-format.md` §8,
+reverted for body text same day — gts-xe1w)` **1.0 (single) for `Normal`**: Docs API
+`paragraphStyle.lineSpacing=100` (its own percent-of-single scale, where 100=Single/150=1.5/
+200=Double). Headings keep the **1.15** value (`lineSpacing=115`) from the same-day 2026-09-22
+revision — unaffected by this revert. Asserted at the named-style-definition level only
+(`_gcFormatApplyDocumentStyles`); a direct per-paragraph `lineSpacing` override is checked and
+corrected by the per-element convergence walk (`gts-atpv.22` follow-up, `src/GcFormatRules.js`).
 
 **8 — Spacing between paragraphs.** `(GC 02-01, revised 2026-09-22 — see `gc-format.md` §8)`
 Interpreted as paragraph spacing (`spaceAbove`/`spaceBelow`) on `Normal` and headings, not literal
@@ -123,16 +125,23 @@ not fabricated — reported as a finding instead.
 **10 — Bibliography alphabetized.** `(GC 02-01)` Report-only, never mutated. Sort key: text before
 the first comma (last name), or full entry text when there is no comma. Scanned only inside the
 section between a heading whose text is exactly "Bibliography" (case-insensitive) and the next
-heading, body only (front matter excluded). No such heading → no findings.
+heading, body only (front matter excluded). No such heading → no findings. **Not an independently
+selectable checkbox as of `gts-xe1w` (2026-09-22)** — runs unconditionally as part of the Doc
+Format Status tab (below), one finding per section, `Bibliography entry out of alphabetical
+order: "..."`.
 
 **11 — Footnotes not used.** `(GC 02-01)` Report-only, never mutated. Counts `w:footnoteReference`
-occurrences in the body (front matter excluded).
+occurrences in the body (front matter excluded). **Not an independently selectable checkbox as of
+`gts-xe1w`** — runs unconditionally as part of the Doc Format Status tab, one finding per section
+carrying that section's own footnote count.
 
 **11a — Broken internal links.** `(House Style)` Report-only. A body hyperlink whose `w:anchor`
 target has no matching `w:bookmarkStart` anywhere in the document is flagged, with the hyperlink's
-visible text included in the finding. The TOC field's own cached entries are excluded from the
-*referencing* side of the scan; bookmark *targets* are collected from the whole document,
-including front matter.
+visible text included in the finding: `Internal Link [<text>] target does not exist.` (`gts-xe1w`,
+2026-09-22). The TOC field's own cached entries are excluded from the *referencing* side of the
+scan; bookmark *targets* are collected from the whole document, including front matter. **Not an
+independently selectable checkbox as of `gts-xe1w`** — runs unconditionally as part of the Doc
+Format Status tab, one finding per section.
 
 ## Structural rules
 
@@ -227,14 +236,21 @@ to reach a tab other than the first.
 **Not a GC Format rule.** Everything in this section — the comment block's line format, the
 Colored Text finding's hex suffix, local-time timestamps, keep-together-across-pages — governs how
 this tab presents ITSELF as a report. None of it is a rule in the sense of §Rules/§Structural rules
-above, and none of it is ever applied to the source document's own content.
+above. None of it is ever applied to the source document's own content — the tab is read-only
+with respect to source tabs. (The 2026-09-23 Dark Text correction that briefly lived here moved to
+the Normal Text / Heading style rows on 2026-09-24 — see "Dark / near-black text" below.)
 
 Not part of either oracle's mutation pipeline and not mirrored in the Python implementation — a
-governance-index report written to a separate, pre-existing Google Docs **tab** named exactly
-`"Doc Format Status"` (renamed from `"Doc Status"`, 2026-09-21 — the operator's tab must be
-manually renamed to match; `addDocumentTab` is Developer-Preview-only, so this tab is never created
-programmatically). Auto-triggered whenever the `format` operation runs (`options.docStatus` is
-implicit, not a user-facing checkbox). Fully overwrites the tab's content each run — never appends.
+governance-index report written to a separate Google Docs **tab** named exactly
+`"Doc Format Status"` (renamed from `"Doc Status"`, 2026-09-21). **As of `gts-xe1w` (2026-09-22)
+the tab no longer has to pre-exist** — `_gcFmtCreateDocStatusTab` (`src/GcFormatRules.js`) creates
+it via the Docs API `addDocumentTab` batchUpdate request when missing (unverified against the live
+API as of this change — falls back to the prior soft no-op, `{ok:false, reason:'no tab titled ...'}`,
+if creation is rejected). Controlled by the picker's **"Update the Doc Format Status tab"**
+checkbox (default checked, `doc_status` row, `options.docStatus`) — previously implicit-only,
+tied to the `format` operation; an explicit `options.docStatus === false` now overrides even a
+`format` run, so unchecking the box suppresses the tab update regardless of what else is checked.
+Fully overwrites the tab's content each run — never appends.
 
 Scans every OTHER tab of the document, split into one section per heading paragraph (any level);
 each section gets, at one indent level under its heading:
@@ -242,16 +258,33 @@ each section gets, at one indent level under its heading:
 - **Ratified:/Approved:/Renewed:/Status:** — first literal value found per label, verbatim.
 - **Strikethrough / Colored Text** — word-count totals meeting a threshold (strikethrough ≥5,
   colored ≥50 words), with a short excerpt. "Colored" (`gts-atpv.52`, owner decision 2026-09-22,
-  supersedes the earlier blue/green-only detection) is ANY foreground color where at least one
-  RGB channel exceeds 0.1 — i.e. not effectively black — covering red/orange/purple/gray as well
-  as blue/green. The excerpt's quoted text is written back into the report tab in the source run's
-  actual color, AND the finding line names the color's `#RRGGBB` hex form (`gts-atpv.57`,
-  2026-09-22) — e.g. `Colored Text: 62 word(s) — "excerpt" (#CC4125)`.
+  supersedes the earlier blue/green-only detection; threshold revised `gts-atpv.60`, 2026-09-23) is
+  ANY foreground color where at least one RGB channel exceeds `0x44` (68/255) — i.e. not
+  effectively black — covering red/orange/purple/gray as well as blue/green. The excerpt's quoted
+  text is written back into the report tab in the source run's actual color, AND the finding line
+  names the color's `#RRGGBB` hex form (`gts-atpv.57`, 2026-09-22) — e.g. `Colored Text: 62
+  word(s) — "excerpt" (#CC4125)`.
+- **Dark / near-black text** — a foreground color whose channels are all at or under `0x44` but
+  not all zero (e.g. an export-rounding artifact at `#010101`) is not a Colored Text finding and is
+  not reported by this tab. It is corrected to true black by the format walk
+  (`_gcFormatApplyStrip`), independent of this tab's checkbox (owner decision 2026-09-24,
+  supersedes `gts-atpv.60`'s Doc-Format-Status-side correction): in NORMAL_TEXT paragraphs when the
+  "Normal Text style" row is checked (`options.darkTextNormal`), in heading paragraphs when the
+  "Heading style" row is checked (`options.darkTextHeadings`); omitted = on. Range-scoped like the
+  rest of the walk; bordered paragraphs and hyperlink runs are skipped. Genuine color (any channel
+  above `0x44`) is never touched.
 - **Comments** — ≥3 distinct unresolved comment threads uniquely anchored in the section: a summary
   line (`Comments: N thread(s)`) followed by one multi-line block per matched comment (`gts-atpv.56`/
   `.57`, 2026-09-22, same block format the Unattributed Comments entry below uses — see there for
   the field-by-field description). A blank line separates consecutive comment blocks.
-- **Broken link** — one line per internal hyperlink whose bookmark/heading target doesn't exist.
+- **Internal Link** — one line per internal hyperlink whose bookmark/heading target doesn't exist,
+  reading `Internal Link [<text>] target does not exist.` (`gts-xe1w`, 2026-09-22 — supersedes the
+  earlier `Broken link: "..."` wording).
+- **Footnote(s)** — one line naming this section's own footnote reference count, when >0
+  (`gts-xe1w`; rule 11, scanned per-section instead of doc-wide).
+- **Bibliography entry out of alphabetical order** — one line per out-of-order entry, for the
+  section titled exactly "Bibliography" only (`gts-xe1w`; rule 10, scanned per-section instead of
+  doc-wide — every other section produces no bibliography findings).
 - **Bordered Paragraph** — one line per contiguous run of bordered paragraphs in the section
   (§Structural rules, "Bordered paragraphs"), reading `Bordered Paragraph: "<excerpt of the run's
   first non-blank paragraph>"`. `gts-atpv.51`.

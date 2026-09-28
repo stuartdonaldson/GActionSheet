@@ -266,7 +266,11 @@ function gcFmtDialogRun(request) { // eslint-disable-line no-unused-vars
     docId:      request.docId,
     operations: request.operations || [],
     opId:       request.opId,
-    options:    { dryRun: !!request.dryRun }
+    // gts-xe1w: request.options carries any `optionKey`-derived checkbox
+    // state from the dialog (today only docStatus) — merged after dryRun so
+    // it can never accidentally clobber it, though the two keys don't
+    // collide today.
+    options:    Object.assign({ dryRun: !!request.dryRun }, request.options || {})
   };
   if (request.range) payload.range = request.range;
 
