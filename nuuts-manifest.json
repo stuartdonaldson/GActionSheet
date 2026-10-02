@@ -52,7 +52,7 @@
       ]
     },
     "format": {
-      "baseTag": null,
+      "baseTag": "nuuts-migrate/format",
       "paths": [
         "src/GcFormat.js",
         "src/GcFormatRules.js",
