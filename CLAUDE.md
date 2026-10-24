@@ -76,7 +76,7 @@ bd close <id>         # Complete work
 
 - Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
 - Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+- Use `bd remember` for project knowledge; MEMORY.md holds user-scoped preferences only. Canonical table: `bd` skill §Memory Ownership (`$DEVSTANDARD/dot-claude/skills/bd/SKILL.md`)
 
 **Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/SYNC_CONCEPTS.md for details and anti-patterns.
 
@@ -338,3 +338,8 @@ in the wrong environment. Query it directly:
 **Versions:** `package.json` is the sole source of truth. TEST bumps the integer `build` and stamps
 `v<version>.<build>`; PROD bumps the semver patch, resets `build`, and stamps `v<version>`.
 `src/Version.js` is generated output — never hand-edit it, and never read a version back out of it.
+
+## Instruction Precedence
+
+- Memory ownership (`bd remember` vs MEMORY.md) is the `bd` skill §Memory Ownership
+  (`$DEVSTANDARD/dot-claude/skills/bd/SKILL.md`); it wins over any bd-generated memory line.

@@ -77,3 +77,4 @@ static-portal/dist/
 # PRODUCTION push (excludes the test/spike surface), removed for every other
 # target. Transient build output, not project source.
 .claspignore
+desktop.ini
