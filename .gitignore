@@ -79,3 +79,4 @@ static-portal/dist/
 .claspignore
 desktop.ini
 *:Zone.Identifier
+.beads.gate.lock
